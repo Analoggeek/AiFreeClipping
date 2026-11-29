@@ -1,15 +1,15 @@
 # Installation & offline setup
 
-## v6.0.5 installers
+## v6.0.6 installers
 
-The published [AI Clipper Pro v6.0.5 release](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.5) includes direct downloads for every supported target:
+The published [AI Clipper Pro v6.0.6 release](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.6) includes direct downloads for every supported target:
 
-- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Windows-x64.exe)
-- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Windows-arm64.exe)
-- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-x64.zip)
-- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-arm64.zip)
-- **Linux x64:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Linux-x86_64.AppImage) · [Debian/Ubuntu DEB](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Linux-amd64.deb)
-- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/manifest.json)
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-arm64.zip)
+- **Linux x64:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Linux-x86_64.AppImage) · [Debian/Ubuntu DEB](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/manifest.json)
 
 Installers are built by `scripts/release-all.sh` and `.github/workflows/release.yml`. Each includes the React UI, Electron shell, PyInstaller-bundled Python engine, FFmpeg, platform icons, app assets and faster-whisper data files including Silero VAD. The Windows ARM64 installer uses the x64 Python engine under Windows' x64 compatibility layer because the currently supported Python dependency set lacks a complete `win_arm64` wheel set. macOS DMGs are read-only and each DMG/ZIP is checked for a runnable, architecture-matched app bundle.
 
@@ -33,9 +33,9 @@ On first launch, the app detects system RAM and GPU memory, then offers or autom
 2. **Gemma 3 4B, Gemma 2 7B or Gemma 3 12B** — local clip-title refinement and reranking, sized to available RAM and accelerator. The app downloads and starts Ollama when needed.
 3. **YOLOX Nano ONNX** — a compact detector for player/gameplay tracking with ByteTrack.
 
-Open **Local Models** to review recommendations or install models again. SDXL/ComfyUI and Piper remain optional; an existing SDXL checkpoint can be selected from its current folder.
+Open **Local Models** to review recommendations or install models again. SDXL/ComfyUI and Piper remain optional; an existing SDXL checkpoint can be selected from its current folder. During clip analysis, Whisper progress follows each video's audio position and shows the active model/device and elapsed inference time. In **Settings → Transcription speed**, choose Fast (beam 1), Balanced (beam 3, default) or Accurate (beam 5); lower beams can trade some accuracy for speed while word timing remains enabled. Device selection follows the installed CTranslate2 backend: standard Apple Silicon installers use CPU/int8, and MPS is used only by a build that explicitly supports its experimental backend.
 
-The initial model download needs internet access. Once models are installed, analysis, clipping, editing and rendering can work offline. Optional cloud image generation and stock-media services still need their respective keys and network access. YouTube is supported as a source-download site through yt-dlp; the app has no YouTube channel-upload integration.
+The initial model download needs internet access. Once models are installed, analysis, clipping, editing and rendering can work offline. Optional cloud image generation and stock-media services still need their respective keys and network access. YouTube is supported as a source-download site through yt-dlp; the app has no YouTube channel-upload integration. In **Downloads** or **Playlists**, you can optionally enable browser cookies for YouTube to use the session from a signed-in browser profile on this computer. Cookie access does not bypass YouTube challenges or guarantee that a download will work.
 
 ## Fully offline machine
 
@@ -69,7 +69,8 @@ npm run dev:app                      # Electron window; auto-falls back to brows
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama endpoint |
 | `OLLAMA_MODEL` | `gemma2:7b` | Local LLM |
 | `WHISPER_MODEL` | `small` | Whisper model used by analysis |
-| `WHISPER_DEVICE`, `WHISPER_COMPUTE` | auto | `cpu`/`cuda`/`mps`, `int8`/`float16` |
+| `WHISPER_DEVICE`, `WHISPER_COMPUTE` | auto | `cpu`/`cuda` (`int8`/`float16`); `mps` only works with a custom CTranslate2 build compiled with its experimental MPS backend; standard installers use CPU on Apple Silicon |
+| `WHISPER_BEAM_SIZE` | `3` | Transcription beam: `1` is faster, `5` favors accuracy; setting can also be changed in Settings |
 | `COMFYUI_URL` | `http://127.0.0.1:8188` | Local image generation |
 | `FFMPEG_BINARY`, `FFPROBE_BINARY` | auto | Custom binaries |
 | `FORCE_SOFTWARE_ENCODER=1` | unset | Use libx264 even on GPU machines |

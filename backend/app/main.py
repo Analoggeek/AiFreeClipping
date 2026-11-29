@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -36,6 +37,7 @@ from .services.tts import synthesize
 from .services.utils import file_stream, probe, thumbnail
 
 app = FastAPI(title="AI Clipper Pro API", version=__version__)
+logger = logging.getLogger(__name__)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -234,12 +236,30 @@ async def job_events(job_id: str):
 # --- downloading / library ----------------------------------------------
 @app.post("/api/downloads/inspect")
 def inspect_download(payload: DownloadRequest):
-    return ok(info=downloader.inspect(payload.url, playlist=payload.mode == "playlist"))
+    return ok(info=downloader.inspect(
+        payload.url,
+        playlist=payload.mode == "playlist",
+        cookies_file=payload.cookies_file,
+        cookies_from_browser=payload.cookies_from_browser,
+    ))
 
 
 @app.post("/api/downloads")
 async def start_download(payload: DownloadRequest):
-    job_id = jobs.run("download", lambda jid, p: downloader.download(DownloadRequest(**(p or {})), jid), payload.model_dump())
+    try:
+        job_id = jobs.run(
+            "download",
+            lambda jid, p: downloader.download(DownloadRequest(**(p or {})), jid),
+            payload.model_dump(),
+        )
+    except Exception as exc:
+        # This is deliberately separate from downloader errors: the download
+        # worker runs after this response and records its own error on the job.
+        logger.exception("Failed to create download job")
+        return JSONResponse(
+            {"detail": f"Could not start download: {exc}"},
+            status_code=500,
+        )
     return ok(job_id=job_id)
 
 
@@ -406,23 +426,53 @@ async def propose_clips(payload: ClipProposalRequest):
             if region.outline_style:
                 outline_style_map[region.media_id] = region.outline_style
         total = max(len(rows), 1)
+        loop = asyncio.get_running_loop()
+        analysis_budget = 80.0
+        row_span = analysis_budget / total
+        transcription_share = 0.55
+        vision_share = 0.40
         for index, row in enumerate(rows):
-            base = index / total * 85
-            if not last_analysis(row["id"], "transcript"):
+            row_base = 2 + index * row_span
+            transcription_span = row_span * transcription_share
+            vision_base = row_base + transcription_span
+            vision_span = row_span * vision_share
+            label = f"Video {index + 1}/{total} · {row['title']}"
+            cached_transcript = last_analysis(row["id"], "transcript")
+            if not cached_transcript:
                 try:
-                    jobs.update(job_id, progress=base + 5, message=f"Transcribing {row['title']}…")
+                    jobs.update(job_id, progress=row_base, message=f"{label} · preparing transcription…")
+
+                    def report_transcription(pct: float, message: str) -> None:
+                        # Whisper reports 5 while loading and 90 when complete;
+                        # map the measured audio position into this video's share.
+                        fraction = max(0.0, min(1.0, (float(pct) - 5.0) / 85.0))
+                        jobs.update(
+                            job_id,
+                            progress=row_base + transcription_span * fraction,
+                            message=f"{label} · {message}",
+                        )
+
                     result = await transcribe(
                         row["path"], word_timestamps=True,
-                        on_progress=lambda pct, msg: jobs.update(job_id, progress=base + pct / 8, message=msg),
+                        on_progress=report_transcription,
                     )
                     save_analysis(row["id"], "transcript", result)
                 except Exception as exc:
                     detail = " ".join(str(exc).split())[:180]
-                    jobs.update(job_id, message=f"Transcription skipped: {detail}")
+                    jobs.update(
+                        job_id,
+                        progress=row_base + transcription_span,
+                        message=f"{label} · transcription skipped: {detail}",
+                    )
                     analysis_warnings.append(f"{row['title']}: speech transcription was unavailable ({detail or type(exc).__name__}).")
                     result = {"segments": [], "text": ""}
             else:
-                result = last_analysis(row["id"], "transcript")
+                result = cached_transcript
+                jobs.update(
+                    job_id,
+                    progress=row_base + transcription_span,
+                    message=f"{label} · using saved transcript",
+                )
             transcripts[row["id"]] = result
             boxes = region_map.get(row["id"], [])
             expected_key = json.dumps(boxes, sort_keys=True)
@@ -437,22 +487,39 @@ async def propose_clips(payload: ClipProposalRequest):
                 or needs_activity_refresh
             ):
                 try:
-                    jobs.update(job_id, progress=base + 25, message=f"Analysing visuals of {row['title']}…")
+                    jobs.update(job_id, progress=vision_base, message=f"{label} · analysing visuals…")
+
+                    def report_vision(pct: float, message: str) -> None:
+                        fraction = max(0.0, min(1.0, float(pct) / 100.0))
+                        progress = vision_base + vision_span * fraction
+                        try:
+                            loop.call_soon_threadsafe(
+                                jobs.update, job_id, progress, f"{label} · {message}",
+                            )
+                        except RuntimeError:
+                            pass
+
                     vresult = await vision.analyze(
                         row["path"], None, 2.0, "auto",
-                        on_progress=lambda pct, msg: jobs.update(job_id, progress=base + 25 + pct / 4, message=msg),
+                        on_progress=report_vision,
                         regions=boxes, track_reframe=wants_reframe,
                     )
+                    await asyncio.sleep(0)  # Flush progress posted from the vision worker thread.
                     vresult["layout"] = layout_map.get(row["id"])
                     save_analysis(row["id"], "vision", vresult)
                 except Exception as exc:
                     detail = " ".join(str(exc).split())[:180]
-                    jobs.update(job_id, message=f"Vision skipped: {detail}")
+                    jobs.update(job_id, message=f"{label} · visual analysis skipped: {detail}")
                     analysis_warnings.append(f"{row['title']}: visual analysis was unavailable ({detail or type(exc).__name__}).")
                     vresult = {"timeline": [], "region_key": expected_key}
             else:
                 vresult = cached_vision
             visions[row["id"]] = vresult
+            jobs.update(
+                job_id,
+                progress=row_base + row_span,
+                message=f"Analysis complete for video {index + 1}/{total}",
+            )
 
         jobs.update(job_id, progress=88, message="Scoring engaging moments…")
         candidates = scoring.propose(

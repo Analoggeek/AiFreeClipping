@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CheckCircle2, CircleAlert, LoaderCircle, X } from 'lucide-react';
 import { api, pollJob } from '../api';
 import type { Job } from '../types';
+import { formatYouTubeDownloadError, savedYouTubeCookieBrowser } from '../lib/youtubeCookies';
 
 export function Panel({ title, subtitle, children, action }: { title: string; subtitle?: string; children: ReactNode; action?: ReactNode }) {
   return (
@@ -40,7 +41,12 @@ export function Toast({ message, onClose }: { message: string; onClose: () => vo
   );
 }
 
-export function JobTracker({ jobId, label, onDone }: { jobId: string | null; label: string; onDone?: (job: Job) => void }) {
+export function JobTracker({ jobId, label, onDone, formatMessage }: {
+  jobId: string | null;
+  label: string;
+  onDone?: (job: Job) => void;
+  formatMessage?: (message: string) => string;
+}) {
   const [job, setJob] = useState<Job | null>(null);
   useEffect(() => {
     if (!jobId) return;
@@ -56,9 +62,11 @@ export function JobTracker({ jobId, label, onDone }: { jobId: string | null; lab
   }, [jobId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!jobId) return null;
   const icon = job?.status === 'done' ? <CheckCircle2 size={16} /> : job?.status === 'error' ? <CircleAlert size={16} /> : job?.status === 'cancelled' ? <X size={16} /> : <LoaderCircle size={16} className="spin" />;
+  const message = job?.message || 'Starting…';
+  const displayMessage = formatMessage ? formatMessage(message) : message;
   return (
     <div className="job-tracker">
-      <div className="job-tracker-head">{icon}<strong>{label}</strong><span>{job?.message || 'Starting…'}</span></div>
+      <div className="job-tracker-head">{icon}<strong>{label}</strong><span title={displayMessage}>{displayMessage}</span></div>
       <Progress value={job?.progress || 0} />
     </div>
   );
@@ -128,14 +136,20 @@ export function JobProgressList({ jobs }: { jobs: Job[] }) {
         {visible.some((job) => ['done', 'error', 'cancelled'].includes(job.status)) && <button className="sidebar-jobs-clear" onClick={clearFinished}>Clear done</button>}
       </div>
       <div className="sidebar-job-list">
-        {visible.map((job) => (
-          <div className={`sidebar-job job-${job.status}`} key={job.id}>
-            <div className="sidebar-job-copy"><strong>{job.kind || 'Working'}</strong><small title={job.message}>{job.message || 'Starting…'}</small></div>
-            <span>{job.status === 'done' ? 'Done' : job.status === 'error' ? 'Failed' : job.status === 'cancelled' ? 'Stopped' : `${Math.round(job.progress || 0)}%`}</span>
-            <button className="sidebar-job-close" aria-label={`${job.status === 'running' || job.status === 'queued' ? 'Cancel' : 'Close'} ${job.kind || 'operation'}`} title={job.status === 'running' || job.status === 'queued' ? 'Cancel and close operation' : 'Close operation'} onClick={() => closeJob(job)}><X size={12} /></button>
-            <Progress value={job.status === 'done' ? 100 : job.progress || 0} />
-          </div>
-        ))}
+        {visible.map((job) => {
+          const rawMessage = job.message || 'Starting…';
+          const message = job.kind === 'download'
+            ? formatYouTubeDownloadError(rawMessage, savedYouTubeCookieBrowser())
+            : rawMessage;
+          return (
+            <div className={`sidebar-job job-${job.status}`} key={job.id}>
+              <div className="sidebar-job-copy"><strong>{job.kind || 'Working'}</strong><small title={message}>{message}</small></div>
+              <span>{job.status === 'done' ? 'Done' : job.status === 'error' ? 'Failed' : job.status === 'cancelled' ? 'Stopped' : `${Math.round(job.progress || 0)}%`}</span>
+              <button className="sidebar-job-close" aria-label={`${job.status === 'running' || job.status === 'queued' ? 'Cancel' : 'Close'} ${job.kind || 'operation'}`} title={job.status === 'running' || job.status === 'queued' ? 'Cancel and close operation' : 'Close operation'} onClick={() => closeJob(job)}><X size={12} /></button>
+              <Progress value={job.status === 'done' ? 100 : job.progress || 0} />
+            </div>
+          );
+        })}
       </div>
     </div>
   );

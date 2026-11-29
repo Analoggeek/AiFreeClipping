@@ -3,9 +3,29 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 from .db import db, dumps, now, uid
+
+logger = logging.getLogger(__name__)
+
+
+def _user_facing_error(kind: str, error: Exception, payload: Any) -> str:
+    message = str(error)
+    lowered = message.casefold()
+    is_youtube_sign_in = kind == "download" and any(
+        phrase in lowered for phrase in ("sign in to confirm", "not a bot", "cookies-from-browser")
+    )
+    if not is_youtube_sign_in:
+        return message
+
+    browser = payload.get("cookies_from_browser") if isinstance(payload, dict) else None
+    if browser:
+        labels = {"chrome": "Google Chrome", "edge": "Microsoft Edge"}
+        browser_name = labels.get(str(browser), str(browser).title())
+        return f"YouTube needs sign-in verification. Confirm you are signed in to YouTube in {browser_name}, then retry."
+    return "YouTube needs sign-in verification. In Downloader, choose a browser where you are signed in to YouTube, then retry."
 
 
 class JobManager:
@@ -122,7 +142,9 @@ class JobManager:
             except asyncio.CancelledError:
                 self.update(job_id, status="cancelled", message="Cancelled")
             except Exception as exc:  # surfaced in UI, never crashes the API
-                self.update(job_id, status="error", message=str(exc), error=str(exc))
+                logger.exception("Background job %s (%s) failed", job_id, kind)
+                message = _user_facing_error(kind, exc, payload)
+                self.update(job_id, status="error", message=message, error=message)
 
         task = asyncio.create_task(wrapper(), name=f"job-{job_id}")
         self._tasks[job_id] = task

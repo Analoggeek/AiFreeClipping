@@ -18,8 +18,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     },
   });
   if (!response.ok) {
-    const detail = await response.json().catch(() => ({ detail: response.statusText }));
-    throw new Error(detail.detail || `Request failed (${response.status})`);
+    const contentType = response.headers.get('content-type') || '';
+    const body = contentType.includes('application/json')
+      ? await response.json().catch(() => null)
+      : await response.text().catch(() => '');
+    const detail = typeof body === 'string'
+      ? body.trim()
+      : body && typeof body.detail === 'string' ? body.detail.trim() : '';
+    throw new Error(detail || `Request failed (${response.status}${response.statusText ? `: ${response.statusText}` : ''})`);
   }
   return response.json() as Promise<T>;
 }
@@ -36,7 +42,9 @@ export const api = {
   cancelJob: (id: string) => request<{ ok: boolean; cancelled: boolean }>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
   folders: () => request<{ folders: Record<string, string> }>('/api/folders'),
 
-  inspect: (url: string, mode = 'auto') => post<{ info: Record<string, unknown> }>('/api/downloads/inspect', { url, mode }),
+  inspect: (url: string, mode = 'auto', cookies_from_browser?: string) => post<{ info: Record<string, unknown> }>('/api/downloads/inspect', {
+    url, mode, cookies_from_browser: cookies_from_browser || undefined,
+  }),
   download: (payload: Record<string, unknown>) => post<{ job_id: string }>('/api/downloads', payload),
   clearDownloadStorage: (folder: string, confirmed: boolean) => request<{
     folder: string; folder_exists: boolean; media_removed: number; media_kept_shared: number;

@@ -4,12 +4,21 @@ import { api, mediaUrl, pollJob } from '../api';
 import { EmptyState, formatClock, JobTracker, Panel, Pill } from '../components/common';
 import type { Media } from '../types';
 import type { PageProps } from '../App';
+import {
+  formatYouTubeDownloadError,
+  saveYouTubeCookieBrowser,
+  savedYouTubeCookieBrowser,
+  YOUTUBE_COOKIE_BROWSERS,
+  type YouTubeCookieBrowser,
+} from '../lib/youtubeCookies';
 
 export default function Downloads({ notify, openClipper }: PageProps) {
   const [mode, setMode] = useState<'auto' | 'single' | 'playlist'>('auto');
   const [quality, setQuality] = useState('max');
   const [url, setUrl] = useState('');
   const [folder, setFolder] = useState('');
+  const [cookiesFromBrowser, setCookiesFromBrowser] = useState<YouTubeCookieBrowser>(savedYouTubeCookieBrowser);
+  const [jobBrowser, setJobBrowser] = useState<YouTubeCookieBrowser>('');
   const [info, setInfo] = useState<Record<string, unknown> | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,10 +38,10 @@ export default function Downloads({ notify, openClipper }: PageProps) {
     if (!url.trim()) return;
     setBusy(true);
     try {
-      const result = await api.inspect(url.trim(), mode);
+      const result = await api.inspect(url.trim(), mode, cookiesFromBrowser);
       setInfo(result.info);
     } catch (error) {
-      notify(String(error));
+      notify(formatYouTubeDownloadError(String(error), cookiesFromBrowser));
     } finally { setBusy(false); }
   };
 
@@ -40,10 +49,14 @@ export default function Downloads({ notify, openClipper }: PageProps) {
     if (!url.trim()) { notify('Paste a video or playlist URL first.'); return; }
     setBusy(true);
     try {
-      const result = await api.download({ url: url.trim(), mode, quality, folder: folder || undefined });
+      const result = await api.download({
+        url: url.trim(), mode, quality, folder: folder || undefined,
+        cookies_from_browser: cookiesFromBrowser || undefined,
+      });
+      setJobBrowser(cookiesFromBrowser);
       setJobId(result.job_id);
       notify('Download started. You can keep working while it runs.');
-    } catch (error) { notify(String(error)); } finally { setBusy(false); }
+    } catch (error) { notify(formatYouTubeDownloadError(String(error), cookiesFromBrowser)); } finally { setBusy(false); }
   };
 
   const pickFolder = async () => {
@@ -59,10 +72,10 @@ export default function Downloads({ notify, openClipper }: PageProps) {
     if (!jobId) return;
     return pollJob(jobId, (job) => {
       if (job.status === 'done') { refresh(); setInfo(null); }
-      if (job.status === 'error') notify(job.error || job.message);
+      if (job.status === 'error') notify(formatYouTubeDownloadError(job.error || job.message, jobBrowser));
       if (job.status === 'cancelled') notify('Download cancelled.');
     });
-  }, [jobId, notify, refresh]);
+  }, [jobId, jobBrowser, notify, refresh]);
 
   const removeVideo = async (item: Media) => {
     const detail = item.source_url
@@ -103,6 +116,16 @@ export default function Downloads({ notify, openClipper }: PageProps) {
               <option value="1080p">Up to 1080p</option><option value="720p">Up to 720p</option><option value="audio">Audio only</option>
             </select>
           </label>
+          <label className="field wide"><span>YouTube sign-in (optional)</span>
+            <select value={cookiesFromBrowser} onChange={(event) => {
+              const browser = event.target.value as YouTubeCookieBrowser;
+              setCookiesFromBrowser(browser);
+              saveYouTubeCookieBrowser(browser);
+            }}>
+              {YOUTUBE_COOKIE_BROWSERS.map((browser) => <option key={browser.value} value={browser.value}>{browser.label}</option>)}
+            </select>
+            <small className="hint">Choose a browser where you are signed in to YouTube. Your browser choice is remembered; yt-dlp reads matching cookies locally for the request, and the app does not store cookie contents. YouTube may still challenge the session.</small>
+          </label>
           <label className="field wide"><span>Save folder</span>
             <div className="input-row">
               <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Default: ~/.AiFreeClipping/downloads" />
@@ -118,7 +141,12 @@ export default function Downloads({ notify, openClipper }: PageProps) {
         )}
         <div className="panel-actions">
           <button className="primary" disabled={busy} onClick={start}><Download size={17} /> Download {mode === 'playlist' ? 'playlist' : 'video'}</button>
-          {jobId && <JobTracker jobId={jobId} label="Download" onDone={(job) => { if (job.status === 'done') notify('Saved to your local library.'); }} />}
+          {jobId && <JobTracker
+            jobId={jobId}
+            label="Download"
+            formatMessage={(message) => formatYouTubeDownloadError(message, jobBrowser)}
+            onDone={(job) => { if (job.status === 'done') notify('Saved to your local library.'); }}
+          />}
         </div>
       </Panel>
 
