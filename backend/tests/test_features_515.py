@@ -493,6 +493,8 @@ def test_export_batch_render_uses_saved_crop_and_clip_effects(tmp_path, monkeypa
                 break
             time.sleep(0.01)
         assert job and job["status"] == "done", job
+        assert len(job["result"]["outputs"]) == 1
+        assert job["result"]["outputs"][0]["clip_id"] == clip_id
         assert captured["options"]["region"] == region
         assert captured["options"]["aspect"] == "16:9"
         assert captured["options"]["brightness"] == 0.1

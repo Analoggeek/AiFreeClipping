@@ -20,7 +20,8 @@ Long-running work is asynchronous. Endpoints return `{ "job_id": "job_…" }`; p
 | GET | `/api/playlists`, `/api/playlists/{id}` | Saved playlists and their downloaded media |
 | POST | `/api/analysis/vision` | Run a vision/activity analysis (job) |
 | GET | `/api/analysis/{media_id}/vision` | Read cached vision/activity analysis |
-| POST | `/api/clips/propose` | Rank distinct, evidence-backed clip moments; no fixed requested-count cap, with fewer returned when the sources lack enough signals |
+| POST | `/api/clips/propose` | Start discovery (job); the completed job returns persisted cut points with clip IDs, status and any requested-versus-found warnings |
+| POST | `/api/exports/batch` | Render selected discovered cut points into downloadable MP4 files (job result includes output paths) |
 | GET/PATCH/DELETE | `/api/clips`, `/api/clips/{id}` | List clips, edit title/timing or delete a clip |
 | POST | `/api/clips/apply-effects` | Apply export settings to selected clips |
 | POST | `/api/clips/{id}/render` | Render one clip (job) |

@@ -37,25 +37,25 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 |---|---|
 | **Download** | Paste a YouTube/Instagram/TikTok/Twitch URL (or 1000+ yt-dlp sites), choose max quality, and download full playlists with item selection. YouTube remains a source-download option; local file import works too. |
 | **Understand** | Local Whisper transcript features for moment scoring, YOLOX Nano ONNX + ByteTrack-style tracking (Torch-free in packaged builds), scene changes and hardware-matched Gemma 2/3 reranking. Transcripts are not rendered as subtitles. |
-| **Clip** | Evidence-backed, non-overlapping moments ranked from one source or a batch of videos. Request any number; the scorer returns distinct high-signal moments it can support rather than padding with weak cuts. Draw source-aware focus regions, adjust split proportions and outline styles, then carry the selected composition into every render. |
+| **Clip** | Evidence-backed, non-overlapping moments ranked from one source or a batch of videos. Request any number; the scorer returns distinct high-signal moments it can support rather than padding with weak cuts. Review the cut points, then render them into MP4s and download the finished files. |
 | **Enhance** | Procedural royalty-free SFX, music beds, stickers, blurred-background 9:16 reframing, speed/color controls and an optional user-supplied channel watermark. |
 | **Edit** | CapCut-style timeline with resizable Media, video preview, Inspector and Timeline panels; drag-resizable player, reset-to-default layout, split/trim, generated clips, stock search and Nano Banana / SDXL art. |
-| **Export** | Select, render, download or delete clips; parallel H.264/AAC MP4 exports with `+faststart`. The app does not upload/publish to YouTube. |
+| **Export** | Render detected moments into parallel H.264/AAC MP4s with `+faststart`; completed files appear with direct download links. The app does not upload/publish to YouTube. |
 
 ## Quick start
 
-### 1. Install v6.0.3 (recommended)
+### 1. Install v6.0.4 (recommended)
 
-The v6.0.3 installers include the app, Python engine, FFmpeg and platform icons. Download the build for your machine:
+The v6.0.4 installers include the app, Python engine, FFmpeg and platform icons. Download the build for your machine:
 
-- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Windows-x64.exe)
-- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Windows-arm64.exe)
-- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-x64.zip)
-- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-arm64.zip)
-- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Linux-x86_64.AppImage)
-- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Linux-amd64.deb)
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-arm64.zip)
+- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Linux-amd64.deb)
 
-[View the v6.0.3 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.3) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/manifest.json)
+[View the v6.0.4 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.4) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/manifest.json)
 
 The engine, FFmpeg and icons are bundled; model weights install from the app's **Local Models** page. If a macOS DMG will not mount, verify its checksum and use the matching ZIP. On first launch, remove the download quarantine with `xattr -cr "/Applications/AI Clipper Pro.app"` if macOS blocks it. [Latest release](https://github.com/Analoggeek/AiFreeClipping/releases/latest).
 
@@ -73,7 +73,7 @@ npm run dev:app    # Electron desktop window; falls back to npm start if Electro
 
 Open the URL printed in the terminal. The local token is read from `~/.AiFreeClipping/.api_token`.
 
-**Hindi quick start:** `npm install` → `pip install -r backend/requirements.txt` → `npm start` → **Local Models** me Whisper, YOLOX aur Gemma install karein → **Downloader** me link paste karein → **AI Clipper** se clips nikalein → **Editor** me edit karein → **Export** se MP4 render aur download karein.
+**Hindi quick start:** `npm install` → `pip install -r backend/requirements.txt` → `npm start` → **Local Models** me Whisper, YOLOX aur Gemma install karein → **Downloader** me link paste karein → **AI Clipper** se moments dhoondhein → results screen par **Render MP4s** dabayein → **Download MP4** se files lein ya **Editor** me edit karein.
 
 ## Models & keys
 
@@ -130,7 +130,7 @@ Auto Edit and batch exports budget worker and FFmpeg filter/codec threads togeth
 ## Build installers
 
 ```bash
-bash scripts/release-all.sh 6.0.3 --all
+bash scripts/release-all.sh 6.0.4 --all
 ```
 
 By default, the script builds and verifies the full eight-installer matrix (Windows x64/ARM64, macOS Intel/Apple Silicon DMG + ZIP, Linux x64 AppImage/DEB) in GitHub Actions without publishing. The all-target dispatch requires a clean working tree with the current branch pushed to `origin`, so CI builds the exact source revision. Add `--publish` only when the full matrix is ready; the workflow then creates the GitHub Release with checksums. See [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
