@@ -1,5 +1,23 @@
 # Release notes
 
+## v6.0.5 — restore packaged speech and visual analysis
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.0.5-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.0.5-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/manifest.json)
+
+### Changes
+
+- Bundle faster-whisper's Silero VAD ONNX asset in every desktop engine, and retry transcription without VAD if that optional asset is missing.
+- Make optional OpenCV sampling fall back to FFmpeg when OpenCV is unavailable or cannot decode frames; correctly parse FFmpeg scene metadata and refresh cached visual analyses.
+- Recognize localized fast-speech bursts relative to the source baseline while continuing to reject steady, low-signal filler.
+
 ## v6.0.4 — dependable clip discovery-to-MP4 workflow
 
 ### Downloads

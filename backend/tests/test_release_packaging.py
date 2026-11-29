@@ -26,3 +26,26 @@ def test_release_platform_labels_map_to_electron_runtime_names(tmp_path, monkeyp
     assert (windows / "ffmpeg.exe").read_bytes() == b"test ffmpeg"
     assert macos == runtime / "macos-arm64"
     assert (macos / "ffmpeg").read_bytes() == b"test ffmpeg"
+
+
+def test_backend_bundle_collects_faster_whisper_assets(tmp_path, monkeypatch):
+    import PyInstaller  # noqa: F401  # Load its compatibility code before patching subprocess.run.
+
+    root = tmp_path / "repo"
+    runtime = root / "backend" / "runtime"
+    root.mkdir()
+    commands = []
+    monkeypatch.setattr(package_backend, "ROOT", root)
+    monkeypatch.setattr(package_backend, "RUNTIME", runtime)
+    monkeypatch.setattr(package_backend, "ffmpeg_candidates", lambda: [])
+    monkeypatch.setattr(
+        package_backend.subprocess, "run",
+        lambda command, **_kwargs: commands.append(command),
+    )
+
+    package_backend.build("mac", "arm64")
+
+    assert len(commands) == 1
+    command = commands[0]
+    collect_data = command.index("--collect-data")
+    assert command[collect_data + 1] == "faster_whisper"

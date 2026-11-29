@@ -216,6 +216,7 @@ def _window_score_details(
     speech: list[float], keywords: list[float], visual: list[float],
     start_idx: int, end_idx: int, *, step: float = 0.5,
     speech_reference: float = 0.0, visual_reference: float = 0.0,
+    speech_rate_reference: float | None = None,
 ) -> tuple[float, list[str], bool]:
     if end_idx <= start_idx:
         return 0.0, [], False
@@ -244,18 +245,30 @@ def _window_score_details(
     hook_evidence = hook_hits >= 0.5
     speech_threshold = max(1.4, speech_reference * 1.35, speech_reference + 0.3)
     speech_burst = speech_peak >= speech_threshold
+    if speech_rate_reference is None:
+        speech_rate_reference = (
+            sum(max(0.0, value) for value in speech) / max(1, len(speech)) / max(step, 0.1)
+        )
+    fast_speech = speech_rate >= 2.5
+    # A uniformly fast speaker should not create arbitrary cuts; pace qualifies
+    # as local evidence only when this window also spikes above the source rate.
+    fast_speech_burst = fast_speech and speech_rate >= max(
+        speech_rate_reference * 1.35, speech_rate_reference + 0.5,
+    )
     visual_threshold = max(0.45, visual_reference * 1.5, visual_reference + 0.15)
     visual_burst = visual_peak >= visual_threshold
     reasons: list[str] = []
-    if speech_rate >= 2.5:
+    if fast_speech:
         reasons.append("fast speech pacing")
+    if fast_speech_burst:
+        reasons.append("fast speech burst above source baseline")
     if hook_evidence:
         reasons.append("hook or event language detected")
     if speech_burst:
         reasons.append("speech burst above source baseline")
     if visual_burst:
         reasons.append("visual activity spike")
-    has_local_evidence = hook_evidence or speech_burst or visual_burst
+    has_local_evidence = hook_evidence or speech_burst or fast_speech_burst or visual_burst
     return min(100.0, round(score, 2)), reasons, has_local_evidence
 
 
@@ -330,6 +343,9 @@ def propose(
             visual = [min(1.0, value * 1.12) for value in visual]
         speech_reference = _percentile(speech, 0.9)
         visual_reference = _percentile(visual, 0.9)
+        speech_rate_reference = (
+            sum(max(0.0, value) for value in speech) / max(1, len(speech)) / step
+        )
 
         lengths = sorted({
             minimum,
@@ -353,6 +369,7 @@ def propose(
                     speech, keywords, visual, start_idx, end_idx,
                     step=step, speech_reference=speech_reference,
                     visual_reference=visual_reference,
+                    speech_rate_reference=speech_rate_reference,
                 )
                 if not has_local_evidence or score < MIN_MOMENT_SCORE:
                     continue

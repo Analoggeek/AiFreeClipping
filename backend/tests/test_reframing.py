@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import random
 import subprocess
+import sys
 
 import pytest
 
@@ -29,6 +30,54 @@ def test_motion_normalization_does_not_turn_low_level_noise_into_a_peak():
     active = [{"activity": 0.0}, {"activity": 0.5}]
     vision._normalize_activity(active)
     assert active[-1]["activity"] == 1.0
+
+
+def test_ffmpeg_scene_fallback_feeds_a_real_cut_to_the_scorer(monkeypatch, tmp_path):
+    source = tmp_path / "hard-cut.mp4"
+    command = [
+        ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "color=c=red:s=320x180:r=10:d=20",
+        "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10:d=20",
+        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]",
+        "-c:v", "mpeg4", "-q:v", "2", str(source),
+    ]
+    subprocess.run(command, check=True, capture_output=True, text=True)
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    monkeypatch.setattr(vision, "_detector", lambda *_args: None)
+    assert vision._frame_sampler(str(source), 2, None) is None
+    assert vision._multi_sampler(str(source), 2, [{}, {}]) is None
+
+    analysed = vision._analyze_one(str(source), None, 2, "auto", None)
+    assert analysed["engine"] == "ffmpeg-scene"
+    assert len(analysed["timeline"]) == 1
+    assert analysed["timeline"][0]["t"] == pytest.approx(20, abs=0.2)
+    assert analysed["timeline"][0]["activity"] == 1.0
+
+    candidates = scoring.propose(
+        [{"id": "hard-cut", "title": "Hard cut", "duration": 40}],
+        {"hard-cut": {"segments": []}},
+        {"hard-cut": analysed},
+        count=1, min_duration=15, max_duration=20, platform="landscape",
+    )
+    assert len(candidates) == 1
+    assert candidates[0].start < 20 < candidates[0].end
+    assert "visual activity spike" in candidates[0].reasons
+
+
+def test_empty_opencv_sampler_streams_fall_back_to_ffmpeg(monkeypatch):
+    monkeypatch.setattr(vision, "_frame_sampler", lambda *_args: iter(()))
+    monkeypatch.setattr(vision, "_multi_sampler", lambda *_args: iter(()))
+    monkeypatch.setattr(vision, "_detector", lambda *_args: None)
+    monkeypatch.setattr(vision, "_scene_cuts", lambda *_args: [(10.0, 0.8)])
+
+    single = vision._analyze_one("unreadable.mp4", None, 2, "auto", None)
+    multiple = vision.analyze_sync(
+        "unreadable.mp4", regions=[{"x": 0}, {"x": 0.5}],
+    )
+
+    assert single["engine"] == multiple["engine"] == "ffmpeg-scene"
+    assert single["timeline"][0]["t"] == multiple["timeline"][0]["t"] == 10.0
+    assert single["timeline"][0]["activity"] == multiple["timeline"][0]["activity"] == 1.0
 
 
 def test_long_sources_spread_the_analysis_budget_over_the_whole_video():

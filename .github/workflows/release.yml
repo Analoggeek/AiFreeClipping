@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 6.0.4)'
+        description: 'Release version (e.g. 6.0.5)'
         required: true
-        default: '6.0.4'
+        default: '6.0.5'
       only_platform:
         description: 'Build only one platform (leave all for the full matrix)'
         required: false

@@ -62,6 +62,13 @@ def _load(size: str, device: str, compute: str):
     return _MODELS[key]
 
 
+def _is_missing_vad_asset_error(error: Exception) -> bool:
+    message = str(error).lower()
+    return "silero_vad_v6.onnx" in message and (
+        "no_suchfile" in message or "no such file" in message
+    )
+
+
 async def transcribe(
     path: str,
     model: str | None = None,
@@ -93,15 +100,16 @@ async def transcribe(
     if on_progress:
         on_progress(25, "Transcribing audio…")
 
-    def work():
-        segments, info = whisper.transcribe(
-            path,
-            language=language,
-            word_timestamps=word_timestamps,
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 400},
-            beam_size=5,
-        )
+    def work(use_vad: bool):
+        options = {
+            "language": language,
+            "word_timestamps": word_timestamps,
+            "vad_filter": use_vad,
+            "beam_size": 5,
+        }
+        if use_vad:
+            options["vad_parameters"] = {"min_silence_duration_ms": 400}
+        segments, info = whisper.transcribe(path, **options)
         result_segments = []
         for segment in segments:
             words = []
@@ -124,7 +132,14 @@ async def transcribe(
             )
         return result_segments, info
 
-    segments, info = await asyncio.to_thread(work)
+    try:
+        segments, info = await asyncio.to_thread(work, True)
+    except Exception as exc:
+        if not _is_missing_vad_asset_error(exc):
+            raise
+        if on_progress:
+            on_progress(50, "Silero VAD asset missing; retrying transcription without VAD…")
+        segments, info = await asyncio.to_thread(work, False)
     if on_progress:
         on_progress(90, "Transcript ready")
     return {
