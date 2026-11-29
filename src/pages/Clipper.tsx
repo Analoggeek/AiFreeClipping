@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
-  ArrowLeft, ArrowRight, BoxSelect, Check, Clapperboard, Copy, Cpu, Download, Film, ImagePlus,
+  ArrowLeft, ArrowRight, BoxSelect, Check, CircleAlert, Clapperboard, Copy, Cpu, Download, Film, ImagePlus,
   LoaderCircle, WandSparkles, Pause, Play, Plus, Scissors, Volume2,
 } from 'lucide-react';
 import { api, mediaUrl, pollJob } from '../api';
@@ -66,6 +66,7 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
   });
   const [jobId, setJobId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [discoveryWarnings, setDiscoveryWarnings] = useState<string[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
   const [renderJobs, setRenderJobs] = useState<Record<string, string>>({});
   const [batchJob, setBatchJob] = useState<string | null>(null);
@@ -239,6 +240,7 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
   const findMoments = async () => {
     const requestedIds = [...new Set(mediaSelection)];
     if (!requestedIds.length) { notify('Select at least one video first.'); return; }
+    setDiscoveryWarnings([]);
     setBusy(true);
     try {
       // Refresh before starting so selections left behind after a library delete
@@ -285,8 +287,9 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
         const warnings = Array.isArray(job.result?.warnings)
           ? job.result.warnings.map((warning: unknown) => String(warning))
           : [];
+        setDiscoveryWarnings(warnings);
         notify(warnings.length
-          ? `Viral moments are ready. ${warnings.join(' ')}`
+          ? `Viral moments are ready. ${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more)` : ''}`
           : 'Viral moments are ready for review.');
       }
       if (job.status === 'error') notify(job.error || job.message);
@@ -500,7 +503,7 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
       {step === 2 && (
         <Panel title="Viral clip settings" subtitle="Tune the AI to your channel style — every setting flows into the editor and export">
           <div className="form-grid four">
-            <label className="field"><span>Number of clips</span><input type="number" min={1} max={30} value={settings.count} onChange={(event) => setSettings({ ...settings, count: Number(event.target.value) })} /></label>
+            <label className="field"><span>Number of clips</span><input type="number" min={1} step={1} value={settings.count} onChange={(event) => setSettings({ ...settings, count: Math.max(1, Math.round(Number(event.target.value) || 1)) })} /><small className="hint">No fixed clip cap; only distinct, evidence-backed moments are returned.</small></label>
             <label className="field"><span>Minimum seconds</span><input type="number" min={5} max={120} value={settings.min_duration} onChange={(event) => setSettings({ ...settings, min_duration: Number(event.target.value) })} /></label>
             <label className="field"><span>Maximum seconds</span><input type="number" min={10} max={180} value={settings.max_duration} onChange={(event) => setSettings({ ...settings, max_duration: Number(event.target.value) })} /></label>
             <label className="field"><span>Platform</span>
@@ -549,7 +552,13 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
             <button className="primary" onClick={exportAll}><Download size={16} /> Export selected ({checked.length || candidates.length})</button>
           </div>
         }>
-          {candidates.length === 0 ? <EmptyState icon={<Clapperboard size={30} />} title="No clips yet" detail="Run the AI analysis in step 3 to discover engaging moments." /> : (
+          {discoveryWarnings.length > 0 && (
+            <div className="notice discovery-warning" role="status">
+              <CircleAlert size={18} />
+              <div>{discoveryWarnings.map((warning, index) => <p key={`${index}-${warning}`}>{warning}</p>)}</div>
+            </div>
+          )}
+          {candidates.length === 0 ? <EmptyState icon={<Clapperboard size={30} />} title={discoveryWarnings.length ? 'No high-signal clips found' : 'No clips yet'} detail={discoveryWarnings.length ? 'The source did not contain enough distinct, evidence-backed moments for this request.' : 'Run the AI analysis in step 3 to discover engaging moments.'} /> : (
             <>
               <div className="candidate-list">
                 {candidates.map((clip, index) => {

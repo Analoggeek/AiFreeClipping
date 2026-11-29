@@ -91,7 +91,7 @@ def test_download_and_ollama_pull_build_requests(tmp_path, monkeypatch):
     models._ollama_pull("gemma2:7b", lambda pct, msg: None)
 
 
-def test_exact_clip_count_is_enforced_across_one_video():
+def test_low_signal_windows_are_not_filled_to_match_requested_clip_count():
     clips = scoring.propose(
         [{"id": "m1", "title": "Long gameplay", "duration": 120}],
         {"m1": {"segments": []}},
@@ -100,10 +100,7 @@ def test_exact_clip_count_is_enforced_across_one_video():
         min_duration=6,
         max_duration=20,
     )
-    assert len(clips) == 5
-    intervals = sorted((clip.start, clip.end) for clip in clips)
-    for (_, end), (next_start, _) in zip(intervals, intervals[1:]):
-        assert next_start >= end
+    assert clips == []
 
 
 def test_image_generation_has_an_offline_provider(tmp_path, monkeypatch):

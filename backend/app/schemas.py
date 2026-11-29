@@ -84,7 +84,7 @@ class RegionSelection(BaseModel):
 class ClipProposalRequest(BaseModel):
     media_ids: list[str]
     regions: list[RegionSelection] = Field(default_factory=list)
-    count: int = 5
+    count: int = Field(default=5, ge=1)
     min_duration: float = 15
     max_duration: float = 60
     platform: Literal["shorts", "reels", "tiktok", "landscape"] = "shorts"

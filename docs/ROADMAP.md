@@ -1,5 +1,12 @@
 # Roadmap
 
+## Shipped in v6.0.3 — evidence-led viral moment discovery
+
+- Replace fixed-base clip scores with transcript- and visual-evidence scoring; reject windows without local engagement signals rather than creating sequential filler
+- Recover transcript features from segment text when Whisper does not provide word-level timestamps; compare candidate speech/motion to source baselines and avoid amplifying near-static motion noise
+- Remove fixed clip-count limits across the UI, API and scorer; return distinct qualifying moments up to the requested count and report honest shortfalls
+- Recompute legacy visual-analysis caches and surface missing-analysis/shortfall explanations in the Clipper results screen
+
 ## Shipped in v6.0.2 — accurate, verified MP4 exports
 
 - Refresh Electron and the packaging toolchain to patched versions, sandbox the desktop windows, and require Node 22.12+ for development builds

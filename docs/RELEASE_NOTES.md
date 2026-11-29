@@ -1,5 +1,25 @@
 # Release notes
 
+## v6.0.3 — evidence-led viral moment discovery
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.0.3-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.0.3-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/AI-Clipper-Pro-6.0.3-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.3/manifest.json)
+
+### Changes
+
+- Replace the fixed-base-18 score with feature-based scoring from transcript hooks, speech bursts and visual activity spikes; windows without evidence are no longer proposed.
+- Use segment transcript text when word-level timestamps are missing, so a recognized transcript is not silently discarded.
+- Compare speech and motion against each video's own baseline, avoid amplifying near-static visual noise, and refresh cached activity analyses created by the previous scorer.
+- Remove fixed clip-count caps from the UI, API and scorer. Requests accept any positive count; the app returns distinct qualifying moments it finds and explains when the source cannot support the requested number instead of adding weak filler.
+- Show the requested-versus-found shortfall and unavailable-analysis details in the results UI.
+
 ## v6.0.2 — reliable MP4 rendering and source-accurate reframing
 
 ### Downloads

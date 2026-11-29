@@ -39,6 +39,49 @@ def test_proposal_with_only_deleted_media_fails_with_a_refresh_hint():
         db.delete("jobs", "id", job_id)
 
 
+def test_proposal_reports_a_shortfall_instead_of_creating_flat_filler(tmp_path, monkeypatch):
+    media_id = uid("quiet_media_")
+    source = tmp_path / "quiet.mp4"
+    source.write_bytes(b"synthetic source")
+    db.insert("media", {
+        "id": media_id, "title": "Quiet source", "path": str(source), "source_url": None,
+        "duration": 10, "width": 640, "height": 360, "thumbnail": None,
+        "playlist_id": None, "metadata": "{}", "created_at": now(),
+    })
+
+    async def no_transcript(*_args, **_kwargs):
+        return {"segments": [], "text": ""}
+
+    async def no_visual_activity(*_args, **_kwargs):
+        return {
+            "timeline": [], "crop_path": [], "region_key": "[]",
+            "activity_version": main_module.vision.ACTIVITY_VERSION,
+            "reframe_version": main_module.vision.REFRAME_VERSION,
+        }
+
+    monkeypatch.setattr(main_module, "transcribe", no_transcript)
+    monkeypatch.setattr(main_module.vision, "analyze", no_visual_activity)
+    response = client.post("/api/clips/propose", headers=HEADERS, json={
+        "media_ids": [media_id], "count": 5,
+        "min_duration": 5, "max_duration": 5, "use_llm": False,
+    })
+    assert response.status_code == 200
+    job_id = response.json()["job_id"]
+    try:
+        job = _wait_for_job(job_id)
+        assert job["status"] == "done", job
+        assert job["result"]["clips"] == []
+        assert any("Requested 5 clips but found 0 distinct high-signal moment(s)" in warning
+                   for warning in job["result"]["warnings"])
+        assert any("no usable transcript words or visual activity" in warning
+                   for warning in job["result"]["warnings"])
+    finally:
+        db.execute("DELETE FROM analyses WHERE media_id=?", (media_id,))
+        db.execute("DELETE FROM clips WHERE media_id=?", (media_id,))
+        db.delete("media", "id", media_id)
+        db.delete("jobs", "id", job_id)
+
+
 def test_proposal_skips_deleted_media_and_finishes_with_available_sources(tmp_path, monkeypatch):
     media_id = uid("live_media_")
     source = tmp_path / "source.mp4"
@@ -50,7 +93,8 @@ def test_proposal_skips_deleted_media_and_finishes_with_available_sources(tmp_pa
     })
 
     async def fake_transcribe(*_args, **_kwargs):
-        return {"segments": [], "text": ""}
+        text = "Wait, watch this amazing comeback."
+        return {"segments": [{"start": 1, "end": 6, "text": text, "words": []}], "text": text}
 
     async def fake_vision(*_args, **_kwargs):
         return {

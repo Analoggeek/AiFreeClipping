@@ -94,7 +94,7 @@ def test_scoring_preserves_the_explicitly_selected_focus_and_layout():
     selected = {"x": 0.18, "y": 0.25, "w": 0.46, "h": 0.62}
     candidate = scoring.propose(
         [{"id": "media", "title": "Gameplay", "duration": 40}],
-        {"media": {"segments": []}}, {"media": {"timeline": []}},
+        {"media": {"segments": []}}, {"media": {"timeline": [{"t": 5, "activity": 0.9}]}},
         count=1, min_duration=5, max_duration=10,
         regions={"media": [first, selected]},
         layouts={"media": "top-player-bottom-game"},

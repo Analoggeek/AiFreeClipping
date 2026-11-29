@@ -1,5 +1,6 @@
 import asyncio
 
+from app.schemas import ClipProposalRequest
 from app.services.scoring import (
     Candidate, RerankResult, Suggestion, build_features, make_title,
     propose, refine_with_llm, window_score,
@@ -26,6 +27,71 @@ def test_features_aligned_and_hook_boost():
     score, reasons = window_score(speech, keywords, visual, 2, 8)
     assert 0 <= score <= 100
     assert reasons
+
+
+def test_empty_features_score_zero_and_do_not_create_filler_clips():
+    assert window_score([0.0] * 20, [0.0] * 20, [0.0] * 20, 0, 10) == (0.0, [])
+    clips = propose(
+        [{"id": "m1", "title": "Silent source", "duration": 40}],
+        {"m1": {"segments": []}},
+        {"m1": {"timeline": []}},
+        count=5, min_duration=5, max_duration=10,
+    )
+    assert clips == []
+
+
+def test_segment_text_is_used_when_word_timestamps_are_missing():
+    transcript = {"segments": [{
+        "start": 10, "end": 15, "text": "Wait, a shocking comeback!", "words": [],
+    }]}
+    speech, keywords, visual = build_features(transcript, {"timeline": []}, 30)
+    assert sum(speech) > 0
+    assert sum(keywords) >= 3.0
+    clips = propose(
+        [{"id": "m1", "title": "Match", "duration": 30}],
+        {"m1": transcript}, {"m1": {"timeline": []}},
+        count=3, min_duration=5, max_duration=10,
+    )
+    assert clips
+    assert clips[0].score > 22
+    assert clips[0].reasons
+    assert "steady engagement" not in clips[0].reasons
+
+
+def test_visual_spike_beats_earlier_flat_windows():
+    candidates = propose(
+        [{"id": "m1", "title": "Game", "duration": 120}],
+        {"m1": {"segments": []}},
+        {"m1": {"timeline": [
+            {"t": t, "activity": 0.05} for t in range(0, 120, 2)
+        ] + [{"t": 84, "activity": 1.0}]}},
+        count=1, min_duration=5, max_duration=5,
+    )
+    assert len(candidates) == 1
+    assert 78 <= candidates[0].start <= 84
+    assert candidates[0].score > 22
+    assert "visual activity spike" in candidates[0].reasons
+
+
+def test_clip_proposal_request_and_scorer_accept_counts_over_one_hundred():
+    requested_count = 1000
+    assert ClipProposalRequest(media_ids=["m1"], count=requested_count).count == requested_count
+
+    duration = 1250
+    words = [
+        {"word": "wait", "start": float(t), "end": float(t) + 0.2, "probability": 0.95}
+        for t in range(10, 1210, 10)
+    ]
+    candidates = propose(
+        [{"id": "m1", "title": "Long match", "duration": duration}],
+        {"m1": {"segments": [{
+            "start": 0, "end": duration, "text": "Wait moments", "words": words,
+        }]}},
+        {"m1": {"timeline": []}},
+        count=requested_count, min_duration=5, max_duration=5,
+    )
+    assert len(candidates) == 120
+    assert all(candidate.score > 22 for candidate in candidates)
 
 
 def test_propose_returns_non_overlapping_windows():

@@ -7,12 +7,14 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, Field
 
-HOOK_WORDS = [
+HOOK_WORDS = {
     "wait", "stop", "watch", "crazy", "insane", "unbelievable", "secret", "hack",
-    "finally", "best", "worst", "never", "everyone", "surprise", "shocked", " epic",
-    "win", "goal", "fail", "love", "wow", "omg", "bro", "dekho", "dude", "kya",
-    "जबर्दस्त", "देखो", "वाह", "शानदार", "क्या", "गजब", "बेस्ट",
-]
+    "finally", "best", "worst", "never", "everyone", "surprise", "shocked", "epic",
+    "win", "won", "winner", "goal", "goals", "score", "scored", "fail", "failed",
+    "clutch", "save", "saved", "victory", "comeback", "reveal", "revealed", "impossible",
+    "wow", "omg", "dekho", "dude", "kya", "जबर्दस्त", "देखो", "वाह", "शानदार", "क्या", "गजब", "बेस्ट",
+}
+MIN_MOMENT_SCORE = 22.0
 
 
 class Suggestion(BaseModel):
@@ -95,59 +97,177 @@ def _index(times: list[float], t: float) -> int:
     return min(len(times) - 1, max(0, int(t / (times[1] - times[0]) if len(times) > 1 else 0.5)))
 
 
+def _finite_number(value: Any, fallback: float = 0.0) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+    return number if math.isfinite(number) else fallback
+
+
+def _add_word(
+    times: list[float], speech: list[float], keywords: list[float],
+    token: str, start: float, end: float, weight: float,
+) -> None:
+    if not times or not token:
+        return
+    if start > times[-1]:
+        return
+    start = min(times[-1], max(0.0, start))
+    end = min(times[-1], max(start, end))
+    start_idx = _index(times, start)
+    end_idx = _index(times, end)
+    for index in range(start_idx, min(len(speech), end_idx + 1)):
+        speech[index] += weight
+    normalized = re.sub(r"\W+", "", token.lower())
+    if normalized in HOOK_WORDS:
+        keywords[start_idx] += 1.5
+
+
 def build_features(
     transcript: dict[str, Any] | None,
     vision: dict[str, Any] | None,
     duration: float,
     step: float = 0.5,
 ) -> tuple[list[float], list[float], list[float]]:
-    """Return aligned lists of speech, keyword, and visual-energy features."""
-    times = _bins(duration, step)
+    """Return aligned speech, hook-word and visual-activity features.
+
+    Some Whisper models and cached transcripts omit word timestamps. In that
+    case, distribute each segment's recognized words across its known time
+    range instead of silently treating the whole transcript as empty.
+    """
+    step = max(0.1, _finite_number(step, 0.5))
+    times = _bins(max(0.0, _finite_number(duration)), step)
     speech = [0.0] * len(times)
     keywords = [0.0] * len(times)
-    for segment in (transcript or {}).get("segments", []):
-        words = segment.get("words") or []
-        for word in words:
-            start = float(word.get("start", 0))
-            end = float(word.get("end", start + 0.3))
-            weight = float(word.get("probability", 0.8)) or 0.8
-            for i in range(_index(times, start), min(len(times), _index(times, end) + 1)):
-                speech[i] += weight
-            token = re.sub(r"\W+", "", str(word.get("word", "")).lower())
-            if any(hook.strip().lower() in token for hook in HOOK_WORDS if hook.strip()):
-                keywords[_index(times, start)] += 1.5
+    segments = transcript.get("segments", []) if isinstance(transcript, dict) else []
+    if isinstance(segments, list):
+        for segment in segments:
+            if not isinstance(segment, dict):
+                continue
+            raw_words = segment.get("words")
+            words = raw_words if isinstance(raw_words, list) else []
+            word_entries = [
+                word for word in words
+                if isinstance(word, dict) and str(word.get("word") or "").strip()
+            ]
+            timed_words = word_entries and all(
+                math.isfinite(_finite_number(word.get("start"), math.nan))
+                and math.isfinite(_finite_number(word.get("end"), math.nan))
+                for word in word_entries
+            )
+            if timed_words:
+                for word in word_entries:
+                    start = _finite_number(word.get("start"))
+                    end = _finite_number(word.get("end"), start + 0.3)
+                    weight = _finite_number(word.get("probability"), 0.8) or 0.8
+                    _add_word(
+                        times, speech, keywords,
+                        str(word.get("word") or ""), start, end, max(0.0, weight),
+                    )
+                continue
+
+            text = str(segment.get("text") or "").strip() or " ".join(
+                str(word.get("word") or "") for word in word_entries
+            )
+            tokens = re.findall(r"[\w’']+", text, flags=re.UNICODE)
+            if not tokens:
+                continue
+            start_value = _finite_number(segment.get("start"), math.nan)
+            end_value = _finite_number(segment.get("end"), math.nan)
+            if not math.isfinite(start_value) or not math.isfinite(end_value) or end_value <= start_value:
+                continue
+            start = max(0.0, start_value)
+            end = end_value
+            spacing = (end - start) / len(tokens)
+            word_duration = max(0.05, min(0.3, spacing * 0.8))
+            for position, token in enumerate(tokens):
+                word_start = start + spacing * position
+                _add_word(
+                    times, speech, keywords, token, word_start,
+                    min(end, word_start + word_duration), 0.65,
+                )
+
     visual = [0.0] * len(times)
-    for sample in (vision or {}).get("timeline", []):
-        idx = _index(times, float(sample.get("t", 0)))
-        if idx < len(visual):
-            visual[idx] = max(visual[idx], float(sample.get("activity", 0)))
+    timeline = vision.get("timeline", []) if isinstance(vision, dict) else []
+    if isinstance(timeline, list):
+        for sample in timeline:
+            if not isinstance(sample, dict):
+                continue
+            sample_time = _finite_number(sample.get("t"))
+            if not times or sample_time < 0 or sample_time > times[-1]:
+                continue
+            idx = _index(times, sample_time)
+            if idx < len(visual):
+                activity = max(0.0, min(1.0, _finite_number(sample.get("activity"))))
+                visual[idx] = max(visual[idx], activity)
     return speech, keywords, visual
 
 
-def window_score(
-    speech: list[float], keywords: list[float], visual: list[float], start_idx: int, end_idx: int
-) -> tuple[float, list[str]]:
+def _percentile(values: list[float], quantile: float) -> float:
+    usable = sorted(value for value in values if math.isfinite(value))
+    if not usable:
+        return 0.0
+    index = min(len(usable) - 1, max(0, math.ceil(quantile * len(usable)) - 1))
+    return usable[index]
+
+
+def _window_score_details(
+    speech: list[float], keywords: list[float], visual: list[float],
+    start_idx: int, end_idx: int, *, step: float = 0.5,
+    speech_reference: float = 0.0, visual_reference: float = 0.0,
+) -> tuple[float, list[str], bool]:
     if end_idx <= start_idx:
-        return 0.0, []
+        return 0.0, [], False
     span = speech[start_idx:end_idx] or [0.0]
     kw = keywords[start_idx:end_idx] or [0.0]
     vis = visual[start_idx:end_idx] or [0.0]
-    density = sum(span) / len(span)
-    keyword = sum(kw) / len(span)
-    action = sum(vis) / len(span)
-    peaks = max(vis) if vis else 0
-    hook = max(kw[: min(8, len(kw))]) if kw else 0
-    score = 18 + min(density, 2.5) * 16 + min(keyword, 2.0) * 13 + min(action, 1.0) * 22 + peaks * 8 + hook * 6
+    speech_density = sum(span) / len(span)
+    speech_rate = speech_density / max(step, 0.1)
+    speech_peak = max(span)
+    hook_hits = sum(kw) / 1.5
+    hook_peak = max(kw)
+    visual_mean = sum(vis) / len(vis)
+    visual_peak = max(vis)
+
+    # Scores have no fixed starting value: absent evidence is zero, while each
+    # component maps to a real transcript or visual feature.
+    score = (
+        min(1.0, speech_rate / 3.0) * 18
+        + min(1.0, speech_peak / 3.0) * 8
+        + min(2.0, hook_hits) * 10
+        + min(1.0, hook_peak / 1.5) * 12
+        + min(1.0, visual_mean / 0.45) * 12
+        + min(1.0, visual_peak) * 23
+    )
+
+    hook_evidence = hook_hits >= 0.5
+    speech_threshold = max(1.4, speech_reference * 1.35, speech_reference + 0.3)
+    speech_burst = speech_peak >= speech_threshold
+    visual_threshold = max(0.45, visual_reference * 1.5, visual_reference + 0.15)
+    visual_burst = visual_peak >= visual_threshold
     reasons: list[str] = []
-    if density > 1.2:
-        reasons.append("dense speech / fast pacing")
-    if keyword > 0.2:
-        reasons.append("hook keyword detected")
-    if action > 0.25:
-        reasons.append("high visual activity")
-    if peaks > 0.7:
-        reasons.append("scene-change peak")
-    return min(100.0, round(score, 2)), reasons
+    if speech_rate >= 2.5:
+        reasons.append("fast speech pacing")
+    if hook_evidence:
+        reasons.append("hook or event language detected")
+    if speech_burst:
+        reasons.append("speech burst above source baseline")
+    if visual_burst:
+        reasons.append("visual activity spike")
+    has_local_evidence = hook_evidence or speech_burst or visual_burst
+    return min(100.0, round(score, 2)), reasons, has_local_evidence
+
+
+def window_score(
+    speech: list[float], keywords: list[float], visual: list[float], start_idx: int, end_idx: int,
+    *, step: float = 0.5,
+) -> tuple[float, list[str]]:
+    """Score one window from evidence; a featureless window scores zero."""
+    score, reasons, _has_local_evidence = _window_score_details(
+        speech, keywords, visual, start_idx, end_idx, step=step,
+    )
+    return score, reasons
 
 
 def make_title(text: str, fallback: str = "Video moment") -> str:
@@ -186,8 +306,8 @@ def propose(
     split_ratios: dict[str, float] | None = None,
     outline_styles: dict[str, str] | None = None,
 ) -> list[Candidate]:
-    """Rank high-signal, non-overlapping moments independently for each source."""
-    target_count = max(1, min(50, int(count)))
+    """Rank distinct, evidence-backed moments independently for each source."""
+    target_count = max(1, int(count))
     minimum = max(1.0, float(min_duration))
     maximum = max(minimum, float(max_duration))
     step = 0.5
@@ -208,7 +328,8 @@ def propose(
         outline_style = requested_outline if requested_outline in {"none", "clean", "neon", "double"} else "clean"
         if focus_boxes:
             visual = [min(1.0, value * 1.12) for value in visual]
-        has_signals = any(speech) or any(keywords) or any(visual)
+        speech_reference = _percentile(speech, 0.9)
+        visual_reference = _percentile(visual, 0.9)
 
         lengths = sorted({
             minimum,
@@ -228,8 +349,12 @@ def propose(
                 continue
             for start_idx in range(0, len(speech) - width + 1):
                 end_idx = start_idx + width
-                score, reasons = window_score(speech, keywords, visual, start_idx, end_idx)
-                if has_signals and score < 18:
+                score, reasons, has_local_evidence = _window_score_details(
+                    speech, keywords, visual, start_idx, end_idx,
+                    step=step, speech_reference=speech_reference,
+                    visual_reference=visual_reference,
+                )
+                if not has_local_evidence or score < MIN_MOMENT_SCORE:
                     continue
                 begin = start_idx * step
                 stop = min(duration, end_idx * step)
@@ -240,7 +365,7 @@ def propose(
                     and float(segment.get("end", 0) or 0) >= begin
                 ).strip()
                 title = make_title(transcript_text, str(media.get("title") or ""))
-                display_reasons = list(reasons) or ["steady engagement"]
+                display_reasons = list(reasons)
                 if focus_boxes:
                     display_reasons.append("focused on your player/gameplay regions")
                 crop_path = (
@@ -249,14 +374,11 @@ def propose(
                 )
                 if crop_path:
                     display_reasons.append("portrait framing follows a tracked subject")
-                score_bonus = min(sum(1 for reason in display_reasons if reason not in {
-                    "focused on your player/gameplay regions", "portrait framing follows a tracked subject",
-                }), 3) * 0.02
                 pool.append(Candidate(
                     media_id=media_id,
                     start=round(begin, 2),
                     end=round(stop, 2),
-                    score=round(score * (1 + score_bonus), 2),
+                    score=score,
                     reasons=display_reasons,
                     title=title,
                     transcript=transcript_text[:600],

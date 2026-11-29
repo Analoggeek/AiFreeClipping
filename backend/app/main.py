@@ -389,6 +389,7 @@ async def propose_clips(payload: ClipProposalRequest):
         layout_map: dict[str, str] = {}
         split_ratio_map: dict[str, float] = {}
         outline_style_map: dict[str, str] = {}
+        analysis_warnings: list[str] = []
         for region in req.regions:
             boxes = [box for box in _region_boxes(region) if box]
             if region.kind in ("custom", "player", "gameplay"):
@@ -416,7 +417,9 @@ async def propose_clips(payload: ClipProposalRequest):
                     )
                     save_analysis(row["id"], "transcript", result)
                 except Exception as exc:
-                    jobs.update(job_id, message=f"Transcription skipped: {exc}")
+                    detail = " ".join(str(exc).split())[:180]
+                    jobs.update(job_id, message=f"Transcription skipped: {detail}")
+                    analysis_warnings.append(f"{row['title']}: speech transcription was unavailable ({detail or type(exc).__name__}).")
                     result = {"segments": [], "text": ""}
             else:
                 result = last_analysis(row["id"], "transcript")
@@ -426,10 +429,12 @@ async def propose_clips(payload: ClipProposalRequest):
             cached_vision = last_analysis(row["id"], "vision") or {}
             wants_reframe = req.platform in {"shorts", "reels", "tiktok"} and not boxes
             needs_reframe = wants_reframe and cached_vision.get("reframe_version") != vision.REFRAME_VERSION
+            needs_activity_refresh = cached_vision.get("activity_version") != vision.ACTIVITY_VERSION
             if (
                 not cached_vision
                 or cached_vision.get("region_key", json.dumps([], sort_keys=True)) != expected_key
                 or needs_reframe
+                or needs_activity_refresh
             ):
                 try:
                     jobs.update(job_id, progress=base + 25, message=f"Analysing visuals of {row['title']}…")
@@ -441,7 +446,9 @@ async def propose_clips(payload: ClipProposalRequest):
                     vresult["layout"] = layout_map.get(row["id"])
                     save_analysis(row["id"], "vision", vresult)
                 except Exception as exc:
-                    jobs.update(job_id, message=f"Vision skipped: {exc}")
+                    detail = " ".join(str(exc).split())[:180]
+                    jobs.update(job_id, message=f"Vision skipped: {detail}")
+                    analysis_warnings.append(f"{row['title']}: visual analysis was unavailable ({detail or type(exc).__name__}).")
                     vresult = {"timeline": [], "region_key": expected_key}
             else:
                 vresult = cached_vision
@@ -452,6 +459,15 @@ async def propose_clips(payload: ClipProposalRequest):
             rows, transcripts, visions, req.count, req.min_duration, req.max_duration,
             req.platform, region_map, layout_map, focus_map, split_ratio_map, outline_style_map,
         )
+        for row in rows:
+            duration = max(0.0, float(row.get("duration") or 0))
+            feature_arrays = scoring.build_features(
+                transcripts.get(row["id"]) or {}, visions.get(row["id"]) or {}, duration,
+            )
+            if not any(any(values) for values in feature_arrays):
+                analysis_warnings.append(
+                    f"{row['title']}: no usable transcript words or visual activity were available for scoring."
+                )
         if req.use_llm and await llm.reachable():
             jobs.update(job_id, progress=94, message="Local LLM is refining clip titles…")
             candidates = await scoring.refine_with_llm(
@@ -468,10 +484,16 @@ async def propose_clips(payload: ClipProposalRequest):
                     "metadata": dumps(candidate.model_dump()), "created_at": now(),
                 },
             )
-        warnings = (
-            [f"{len(missing_media_ids)} selected video(s) were no longer in the library and were skipped."]
-            if missing_media_ids else []
-        )
+        warnings: list[str] = []
+        if missing_media_ids:
+            warnings.append(f"{len(missing_media_ids)} selected video(s) were no longer in the library and were skipped.")
+        if len(candidates) < req.count:
+            warnings.append(
+                f"Requested {req.count} clips but found {len(candidates)} distinct high-signal moment(s). "
+                "No low-signal filler was added."
+            )
+        warnings.extend(analysis_warnings)
+        warnings = list(dict.fromkeys(warnings))
         return {"clips": [item.model_dump() for item in candidates], "warnings": warnings}
 
     return ok(job_id=jobs.run("clips", work, payload.model_dump()))
