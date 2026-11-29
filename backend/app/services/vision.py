@@ -45,6 +45,7 @@ def _crop_region(frame, region: dict[str, float] | None, width: float, height: f
 
 
 REFRAME_VERSION = 1
+ACTIVITY_VERSION = 2
 _MAX_ANALYSIS_SAMPLES = 900
 
 
@@ -129,6 +130,22 @@ def _frame_sampler(path: str, fps: float, region: dict[str, float] | None, max_s
             index += 1
     finally:
         capture.release()
+
+
+def _normalize_activity(samples: list[dict[str, Any]], minimum_peak: float = 0.15) -> None:
+    """Scale real motion for comparison without amplifying near-static noise."""
+    peak = max((_safe_activity(sample.get("activity")) for sample in samples), default=0.0)
+    denominator = max(minimum_peak, peak)
+    for sample in samples:
+        sample["activity"] = round(min(1.0, _safe_activity(sample.get("activity")) / denominator), 3)
+
+
+def _safe_activity(value: Any) -> float:
+    try:
+        activity = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return activity if math.isfinite(activity) and activity > 0 else 0.0
 
 
 def _weights_dir() -> Path:
@@ -435,12 +452,10 @@ def _analyze_one(
         tracks_created = 0
 
     report(80, "Building activity timeline…")
-    if samples:
-        peak = max((s["activity"] for s in samples), default=0) or 1.0
-        for sample in samples:
-            sample["activity"] = round(min(1.0, sample["activity"] / peak), 3)
+    _normalize_activity(samples)
     result = {
         "engine": used_engine,
+        "activity_version": ACTIVITY_VERSION,
         "region": region,
         "fps": fps,
         "timeline": samples,
@@ -503,10 +518,7 @@ def analyze_sync(
         per_region = [list(samples) for _ in selected]
 
     for samples in per_region:
-        if samples:
-            peak = max((sample["activity"] for sample in samples), default=0) or 1.0
-            for sample in samples:
-                sample["activity"] = round(min(1.0, sample["activity"] / peak), 3)
+        _normalize_activity(samples)
 
     merged: dict[float, dict[str, Any]] = {}
     for samples in per_region:
@@ -520,6 +532,7 @@ def analyze_sync(
         on_progress(94, f"Fused {len(selected)} focus regions…")
     return {
         "engine": used_engine,
+        "activity_version": ACTIVITY_VERSION,
         "region": selected[0],
         "regions": selected,
         "region_key": json.dumps(selected, sort_keys=True),

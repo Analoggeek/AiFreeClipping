@@ -1,4 +1,4 @@
-"""ffmpeg rendering engine: viral clips, captions, stickers, SFX, music and full projects."""
+"""FFmpeg rendering engine for video clips, stickers, SFX, music and full projects."""
 from __future__ import annotations
 
 import asyncio
@@ -9,9 +9,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ..config import CACHE, EXPORTS, ffmpeg_binary
+from ..config import EXPORTS, ffmpeg_binary
 from .sfx import sfx_path
-from .utils import escape_filter_path, format_time, probe, safe_name
+from .utils import probe, safe_name
 
 RESOLUTIONS = {
     ("9:16", "1080p"): (1080, 1920),
@@ -21,15 +21,6 @@ RESOLUTIONS = {
     ("16:9", "1080p"): (1920, 1080),
     ("16:9", "720p"): (1280, 720),
 }
-CAPTION_PRESETS = {
-    "hype": {"FontName": "Arial Black", "Fontsize": 70, "Bold": -1, "Outline": 5, "PrimaryColour": "&H00FFFFFF", "OutlineColour": "&H00000000", "BackColour": "&H80000000"},
-    "karaoke": {"FontName": "Arial", "Fontsize": 66, "Bold": -1, "Outline": 4, "PrimaryColour": "&H0000FFFF", "OutlineColour": "&H00000000"},
-    "minimal": {"FontName": "Arial", "Fontsize": 52, "Bold": 0, "Outline": 2, "PrimaryColour": "&H00FFFFFF", "OutlineColour": "&H00000000"},
-    "premium": {"FontName": "Georgia", "Fontsize": 60, "Bold": -1, "Outline": 3, "PrimaryColour": "&H0000F0FF", "OutlineColour": "&H00141414"},
-    "none": {},
-}
-
-
 def resolution_for(aspect: str, resolution: str, source: tuple[int, int] = (1080, 1920)) -> tuple[int, int]:
     """Choose an even output size while preserving the requested aspect ratio.
 
@@ -57,78 +48,6 @@ def resolution_for(aspect: str, resolution: str, source: tuple[int, int] = (1080
         return width, height
     return RESOLUTIONS.get((aspect, resolution), RESOLUTIONS[("9:16", "1080p")])
 
-
-def write_ass(
-    captions: list[dict[str, Any]],
-    style: dict[str, Any] | None = None,
-    offset: float = 0,
-    position: str = "bottom",
-) -> str:
-    """Write a styled Advanced SubStation Alpha subtitle file."""
-    folder = CACHE / "subtitles"
-    folder.mkdir(parents=True, exist_ok=True)
-    preset = dict(CAPTION_PRESETS.get(style.get("preset", "hype") if style else "hype", CAPTION_PRESETS["hype"]))
-    if style:
-        for key in ("font_size", "primary_color", "outline_color"):
-            if key in style and style[key] is not None:
-                preset[{"font_size": "Fontsize", "primary_color": "PrimaryColour", "outline_color": "OutlineColour"}[key]] = style[key]
-    alignment = {"bottom": 2, "center": 5, "top": 8}.get(position, 2)
-    preset.update({"Alignment": alignment, "MarginV": 90 if alignment == 2 else 20, "BorderStyle": 1})
-    fields = [
-        "Name", "Fontname", "Fontsize", "PrimaryColour", "SecondaryColour", "OutlineColour",
-        "BackColour", "Bold", "Italic", "Underline", "StrikeOut", "ScaleX", "ScaleY",
-        "Spacing", "Angle", "BorderStyle", "Outline", "Shadow", "Alignment",
-        "MarginL", "MarginR", "MarginV", "Encoding",
-    ]
-    defaults = {
-        "Name": "Default", "Fontname": "Arial", "Fontsize": 64, "PrimaryColour": "&H00FFFFFF",
-        "SecondaryColour": "&H0000FFFF", "OutlineColour": "&H00000000", "BackColour": "&H80000000",
-        "Bold": -1, "Italic": 0, "Underline": 0, "StrikeOut": 0, "ScaleX": 100, "ScaleY": 100,
-        "Spacing": 0, "Angle": 0, "BorderStyle": 1, "Outline": 4, "Shadow": 0, "Alignment": 2,
-        "MarginL": 40, "MarginR": 40, "MarginV": 90, "Encoding": 1,
-    }
-    defaults.update(preset)
-    title_defaults = {
-        **defaults,
-        "Name": "Title", "Fontname": "Arial Black", "Fontsize": 68, "PrimaryColour": "&H00FFFFFF",
-        "BackColour": "&H880F111B", "Bold": -1, "BorderStyle": 3,
-        "OutlineColour": "&H008B5CF6", "Outline": 4, "Shadow": 2, "Alignment": 8,
-        "MarginV": 90,
-    }
-    header = [
-        "[Script Info]", "ScriptType: v4.00+", "PlayResX: 1080", "PlayResY: 1920",
-        "WrapStyle: 2", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
-        "Format: " + ", ".join(fields),
-        "Style: " + ",".join(str(defaults.get(f, "")) for f in fields),
-        "Style: " + ",".join(str(title_defaults.get(f, "")) for f in fields),
-        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-    ]
-    lines: list[str] = []
-    for caption in captions:
-        text = str(caption.get("text") or caption.get("word") or "").replace("\n", "\\N").strip()
-        if not text:
-            continue
-        try:
-            start = max(0, float(caption.get("start", 0)) - offset)
-            end = max(start + 0.15, float(caption.get("end", start + 0.8)) - offset)
-        except (TypeError, ValueError):
-            continue
-        # Keep ASR output from being interpreted as ASS override markup, then
-        # animate title cards and hype captions without changing their timing.
-        is_title = caption.get("kind") == "title"
-        text = text.replace("{", "(").replace("}", ")")
-        event_style = "Default"
-        if is_title:
-            event_style = "Title"
-            text = r"{\an8\fs68\bord4\shad2\c&H00FFFFFF&\3c&H008B5CF6&\fad(160,220)\fscx92\fscy92\t(0,180,\fscx100\fscy100)}" + text
-        elif style and style.get("preset", "hype") in {"hype", "karaoke"}:
-            text = r"{\fad(55,100)\fscx90\fscy90\t(0,90,\fscx100\fscy100)}" + text
-        lines.append(
-            f"Dialogue: 0,{format_time(start)[:-2]},{format_time(end)[:-2]},{event_style},,0,0,0,,{text}"
-        )
-    path = folder / f"subs_{abs(hash((tuple(lines[:3]), offset, position))) % 10**12}.ass"
-    path.write_text("\n".join(header + lines) + "\n", encoding="utf-8")
-    return str(path)
 
 
 _ENCODER: str | None = None
@@ -166,9 +85,9 @@ def _encoder() -> str:
     return _ENCODER
 
 
-def _video_codec_args() -> list[str]:
+def _video_codec_args(encoder: str | None = None) -> list[str]:
     """Choose encoder flags that produce a broadly playable MP4 on every OS."""
-    encoder = _encoder()
+    encoder = encoder or _encoder()
     if encoder == "libx264":
         args = [
             "-c:v", encoder, "-preset", "veryfast", "-crf", "18", "-profile:v", "high",
@@ -181,18 +100,31 @@ def _video_codec_args() -> list[str]:
     else:
         args = ["-c:v", encoder]
     if encoder.startswith("h264") or encoder == "libx264":
+        # Leave H.264 level selection to the encoder: a fixed 4.1 tag is invalid
+        # for source-resolution exports such as 1440p/4K and can make players reject them.
         args.extend([
-            "-pix_fmt", "yuv420p", "-tag:v", "avc1", "-level:v", "4.1",
+            "-pix_fmt", "yuv420p", "-tag:v", "avc1",
             "-color_range", "tv", "-colorspace", "bt709",
             "-color_primaries", "bt709", "-color_trc", "bt709",
         ])
     return args
 
 
-def _thread_args() -> list[str]:
-    """Use all available cores for software filters without oversubscribing."""
-    workers = max(1, min(8, int(os.getenv("RENDER_WORKERS") or (os.cpu_count() or 4))))
-    return ["-threads", str(workers), "-filter_threads", str(workers)]
+def _render_thread_count(options: dict[str, Any] | None = None) -> int:
+    """Resolve the per-render thread cap shared by all FFmpeg processing stages."""
+    requested = (options or {}).get("render_threads")
+    if requested is None:
+        requested = os.getenv("RENDER_THREADS") or os.getenv("RENDER_WORKERS") or (os.cpu_count() or 4)
+    try:
+        return max(1, min(8, int(requested)))
+    except (TypeError, ValueError):
+        return max(1, min(8, os.cpu_count() or 4))
+
+
+def _thread_args(options: dict[str, Any] | None = None) -> list[str]:
+    """Set codec and simple-filter threads to the shared per-render budget."""
+    threads = _render_thread_count(options)
+    return ["-threads", str(threads), "-filter_threads", str(threads)]
 
 
 def _normalise_contrast(value: Any) -> float:
@@ -535,35 +467,50 @@ def _compose_regions(
 
 
 async def encode(args: list[str], duration: float, on_progress=None) -> Path:
-    """Run ffmpeg and stream its progress into the job tracker."""
+    """Run FFmpeg while draining both pipes so diagnostics cannot stall rendering."""
     output = Path(args[-1])
     process = await asyncio.create_subprocess_exec(
         *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-    assert process.stdout is not None
+    assert process.stdout is not None and process.stderr is not None
+    stderr_task = asyncio.create_task(process.stderr.read())
     try:
         while True:
             line = await process.stdout.readline()
             if not line:
                 break
             text = line.decode("utf-8", "ignore").strip()
-            if text.startswith("out_time_ms=") and duration > 0:
+            if text.startswith("out_time_ms=") and duration > 0 and on_progress:
                 try:
-                    current = int(text.split("=", 1)[1]) / 1_000_000
-                    if on_progress:
-                        on_progress(min(95, current / duration * 100), f"Rendering {current:.1f}s / {duration:.1f}s")
-                except ValueError:
+                    current = max(0, int(text.split("=", 1)[1])) / 1_000_000
+                    on_progress(
+                        min(95, current / duration * 100),
+                        f"Encoded output: {current:.1f}s / {duration:.1f}s",
+                    )
+                except (ValueError, TypeError):
                     pass
-        stderr = (await process.stderr.read()).decode("utf-8", "ignore") if process.stderr else ""
+        stderr = (await stderr_task).decode("utf-8", "ignore")
         code = await process.wait()
     except asyncio.CancelledError:
         if process.returncode is None:
             process.terminate()
             try:
-                await asyncio.wait_for(process.communicate(), timeout=5)
+                await asyncio.wait_for(process.wait(), timeout=5)
             except asyncio.TimeoutError:
                 process.kill()
-                await process.communicate()
+                await process.wait()
+        await asyncio.gather(stderr_task, return_exceptions=True)
+        output.unlink(missing_ok=True)
+        raise
+    except Exception:
+        if process.returncode is None:
+            process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+        await asyncio.gather(stderr_task, return_exceptions=True)
         output.unlink(missing_ok=True)
         raise
     if code != 0 or not output.exists() or output.stat().st_size == 0:
@@ -579,9 +526,18 @@ def build_clip_args(
     output: str,
     options: dict[str, Any],
     has_audio: bool = True,
+    *,
+    encoder: str | None = None,
 ) -> list[str]:
     """Pure command builder (unit-testable): all paths passed as argv, never shell."""
-    duration = max(0.5, end - start)
+    requested_start = float(start)
+    source_end = float(end)
+    if not math.isfinite(requested_start) or not math.isfinite(source_end):
+        raise ValueError("Clip start and end times must be finite.")
+    source_start = max(0.0, requested_start)
+    if source_end <= source_start:
+        raise ValueError("Clip end time must be later than its start time.")
+    duration = max(0.5, source_end - source_start)
     width, height = resolution_for(
         options.get("aspect", "9:16"),
         options.get("resolution", "1080p"),
@@ -597,7 +553,9 @@ def build_clip_args(
         input_count += 1
         return index
 
-    add_input("-i", media_path)
+    # Seek at the demuxer so short exports do not decode every preceding frame.
+    # Accurate seeking remains enabled; the filter graph re-bases PTS below.
+    add_input("-ss", f"{source_start:.3f}", "-accurate_seek", "-i", media_path)
     music_index = None
     if options.get("music") and Path(options["music"]).exists():
         music_index = add_input("-stream_loop", "-1", "-i", options["music"])
@@ -632,8 +590,9 @@ def build_clip_args(
         _moving_crop_filter(options.get("crop_path"), options.get("aspect", "9:16"), source_width, source_height)
         if focus is None and not regions else None
     )
+    source_pts = f"setpts=PTS+{source_start:.3f}/TB"
     source_trim = ",".join([
-        f"trim=start={start:.3f}:end={end:.3f}",
+        source_pts, f"trim=start={source_start:.3f}:end={source_end:.3f}",
         f"setpts=(PTS-STARTPTS)/{speed:.3f}", "fps=30",
     ])
     crop: str | None = None
@@ -648,13 +607,13 @@ def build_clip_args(
         # The auto-follow crop fills a portrait canvas directly; it replaces the
         # full-frame blur/contain treatment only when a tracked path is available.
         trim = ",".join([
-            f"trim=start={start:.3f}:end={end:.3f}", moving_crop,
+            source_pts, f"trim=start={source_start:.3f}:end={source_end:.3f}", moving_crop,
             f"setpts=(PTS-STARTPTS)/{speed:.3f}", "fps=30",
         ])
         video_parts.append(f"[0:v]{trim},scale={width}:{height}:flags=lanczos[base]")
         current = "base"
     else:
-        trim_parts = [f"trim=start={start:.3f}:end={end:.3f}"]
+        trim_parts = [source_pts, f"trim=start={source_start:.3f}:end={source_end:.3f}"]
         crop = _crop_filter(focus)
         if crop:
             # A single-region focus keeps the exact source-relative crop.
@@ -663,8 +622,13 @@ def build_clip_args(
         trim = ",".join(trim_parts)
         if options.get("blur_background", True) and options.get("aspect", "9:16") != "source":
             video_parts.append(f"[0:v]{trim},split=2[bg][fg]")
+            blur_width = max(2, (width // 4) - (width // 4) % 2)
+            blur_height = max(2, (height // 4) - (height // 4) % 2)
+            blur_sigma = max(1, round(24 * min(blur_width / width, blur_height / height)))
             video_parts.append(
-                f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},gblur=sigma=24[bgb]"
+                f"[bg]scale={blur_width}:{blur_height}:force_original_aspect_ratio=increase,"
+                f"crop={blur_width}:{blur_height},gblur=sigma={blur_sigma},"
+                f"scale={width}:{height}:flags=bilinear[bgb]"
             )
             video_parts.append(
                 f"[fg]scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos[fgs]"
@@ -692,22 +656,6 @@ def build_clip_args(
     ]
     video_parts.append(f"[{current}]eq={':'.join(eq_values)}[graded]")
     current = "graded"
-    caption_style = options.get("caption_style") or {}
-    captions = list(options.get("captions") or [])
-    title = str(options.get("title") or "").strip()
-    if title:
-        captions.append({
-            "text": title[:100], "start": start,
-            "end": min(end, start + max(1.4, min(2.8, duration * 0.22))), "kind": "title",
-        })
-    if caption_style.get("preset", "hype") == "none":
-        captions = [caption for caption in captions if caption.get("kind") == "title"]
-    if captions:
-        ass_path = write_ass(captions, caption_style, offset=start, position=caption_style.get("position", "bottom"))
-        video_parts.append(
-            f"[{current}]subtitles=filename='{escape_filter_path(ass_path)}'[captioned]"
-        )
-        current = "captioned"
     if sticker_index:
         position = options.get("sticker_position") or {}
         scale = float(position.get("scale", 0.22))
@@ -738,7 +686,8 @@ def build_clip_args(
         audio_parts = [f"[{silent_index}:a]atrim=0:{duration:.3f},asetpts=PTS-STARTPTS{tempo}[a0]"]
     else:
         audio_parts = [
-            f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS{tempo},volume=1[a0]"
+            f"[0:a]asetpts=PTS+{source_start:.3f}/TB,atrim=start={source_start:.3f}:end={source_end:.3f},"
+            f"asetpts=PTS-STARTPTS{tempo},volume=1[a0]"
         ]
     if music_index is not None:
         audio_parts.append(
@@ -748,7 +697,8 @@ def build_clip_args(
     for idx, _path, at in sfx_indices:
         delay_ms = int(max(0, at) * 1000)
         audio_parts.append(
-            f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume={float(options.get('sfx_volume', 0.5)):.3f}[as{idx}]"
+            f"[{idx}:a]asetpts=PTS-STARTPTS,adelay={delay_ms}|{delay_ms},"
+            f"volume={float(options.get('sfx_volume', 0.5)):.3f}[as{idx}]"
         )
         audio_inputs.append(f"[as{idx}]")
     mix_inputs = "[a0]" + "".join(audio_inputs)
@@ -756,25 +706,125 @@ def build_clip_args(
         f"{mix_inputs}amix=inputs={1 + len(audio_inputs)}:duration=first:normalize=0,apad,atrim=0:{duration / speed:.3f}[aout]"
     )
     args += [
+        "-filter_complex_threads", str(_render_thread_count(options)),
         "-filter_complex", ";".join(video_parts + audio_parts),
-        "-map", "[vout]", "-map", "[aout]", *_thread_args(), *_video_codec_args(),
+        "-map", "[vout]", "-map", "[aout]", *_thread_args(options), *_video_codec_args(encoder),
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
         "-t", f"{duration / speed:.3f}", "-progress", "pipe:1", "-nostats", output,
     ]
     return args
 
 
+class _HardwareCompatibilityError(RuntimeError):
+    """A hardware encoder produced video incompatible with common MP4 players."""
+
+
+class _MP4ValidationError(RuntimeError):
+    """An output is incomplete or missing a required audio/video stream."""
+
+
 def _validate_mp4(path: str | Path) -> None:
-    """Reject empty, non-video, or non-H.264 outputs before marking a clip ready."""
+    """Reject incomplete or poorly supported outputs before marking a clip ready."""
     target = Path(path)
     if not target.exists() or target.stat().st_size < 128:
         raise RuntimeError("Render finished without producing a valid MP4 file.")
     info = probe(target)
     codec = str(info.get("video_codec") or "").lower()
-    if codec and codec != "h264":
-        raise RuntimeError(f"Render produced {codec}, not broadly compatible H.264 video.")
-    if not codec or not info.get("width") or not info.get("height"):
-        raise RuntimeError("Render output could not be verified as a playable video. Check the local FFmpeg installation.")
+    if codec != "h264":
+        raise _HardwareCompatibilityError(
+            f"Render produced {codec or 'unknown video'}, not broadly compatible H.264 video."
+        )
+    try:
+        width, height = int(info.get("width") or 0), int(info.get("height") or 0)
+        duration = float(info.get("duration") or 0)
+    except (TypeError, ValueError, OverflowError):
+        width = height = 0
+        duration = 0.0
+    if width < 2 or height < 2 or width % 2 or height % 2:
+        raise _HardwareCompatibilityError("Render output has invalid dimensions for a compatible H.264 MP4.")
+    if not math.isfinite(duration) or duration <= 0.05:
+        raise RuntimeError("Render output has no usable video duration and may not play correctly.")
+    audio_codec = str(info.get("audio_codec") or "").lower()
+    if audio_codec != "aac":
+        raise RuntimeError(f"Render produced {audio_codec or 'no audio'}, not compatible AAC audio.")
+    format_name = str(info.get("format") or "").lower()
+    format_names = {part.strip() for part in format_name.split(",") if part.strip()}
+    if "mp4" not in format_names:
+        raise _HardwareCompatibilityError(
+            f"Render output container '{format_name or 'unknown'}' is not a verified MP4."
+        )
+
+
+def _software_fallback_allowed(encoder: str) -> bool:
+    forced = os.getenv("AIFREECLIP_ENCODER", "").strip().lower()
+    return (
+        encoder in {"h264_videotoolbox", "h264_nvenc"}
+        and forced in {"", "auto"}
+        and os.getenv("FORCE_SOFTWARE_ENCODER") != "1"
+    )
+
+
+def _replace_video_encoder(args: list[str], encoder: str) -> list[str]:
+    codec_start = args.index("-c:v")
+    codec_end = args.index("-c:a", codec_start)
+    return args[:codec_start] + _video_codec_args(encoder) + args[codec_end:]
+
+
+async def _encode_validated_mp4(
+    args: list[str], duration: float, on_progress=None, *, encoder: str,
+) -> None:
+    """Encode, verify the playable MP4 streams, and retry auto hardware failures in software."""
+    output = Path(args[-1])
+
+    async def encode_and_validate(command: list[str]) -> None:
+        await encode(command, duration, on_progress)
+        try:
+            await asyncio.to_thread(_validate_mp4, output)
+        except asyncio.CancelledError:
+            raise
+        except _HardwareCompatibilityError:
+            raise
+        except Exception as exc:
+            raise _MP4ValidationError(str(exc)) from exc
+
+    async def fallback_or_raise(original_error: Exception) -> None:
+        nonlocal args
+        if not _software_fallback_allowed(encoder):
+            output.unlink(missing_ok=True)
+            raise original_error
+        args = _replace_video_encoder(args, "libx264")
+        output.unlink(missing_ok=True)
+        try:
+            await encode_and_validate(args)
+        except asyncio.CancelledError:
+            output.unlink(missing_ok=True)
+            raise
+        except Exception as fallback_error:
+            output.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"{encoder} rendering failed ({str(original_error).strip()[:500]}); "
+                f"software H.264 fallback also failed ({str(fallback_error).strip()[:500]})."
+            ) from fallback_error
+        global _ENCODER
+        if _ENCODER == encoder:
+            _ENCODER = "libx264"
+
+    try:
+        await encode_and_validate(args)
+    except asyncio.CancelledError:
+        output.unlink(missing_ok=True)
+        raise
+    except _HardwareCompatibilityError as exc:
+        await fallback_or_raise(exc)
+    except _MP4ValidationError:
+        output.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        if _software_fallback_allowed(encoder):
+            await fallback_or_raise(exc)
+        else:
+            output.unlink(missing_ok=True)
+            raise
 
 
 async def render_clip(
@@ -785,18 +835,19 @@ async def render_clip(
     options: dict[str, Any],
     on_progress=None,
 ) -> str:
-    info = probe(media_path)
+    info = await asyncio.to_thread(probe, media_path)
     options = dict(options)
     options.setdefault("source_width", info.get("width", 1080))
     options.setdefault("source_height", info.get("height", 1920))
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    args = build_clip_args(media_path, start, end, output, options, has_audio=bool(info.get("audio_codec")))
-    await encode(args, max(0.5, end - start), on_progress)
-    try:
-        _validate_mp4(output)
-    except Exception:
-        Path(output).unlink(missing_ok=True)
-        raise
+    encoder = _encoder()
+    args = build_clip_args(
+        media_path, start, end, output, options,
+        has_audio=bool(info.get("audio_codec")), encoder=encoder,
+    )
+    speed = max(0.25, min(float(options.get("speed", 1)), 4))
+    duration = max(0.5, float(end) - max(0.0, float(start))) / speed
+    await _encode_validated_mp4(args, duration, on_progress, encoder=encoder)
     return output
 
 
@@ -815,15 +866,17 @@ async def render_timeline(
     media_inputs: list[dict[str, Any]] = []
     indexed_video: list[tuple[dict[str, Any], int]] = []
     source_info: list[dict[str, Any]] = []
-    for item in video_items:
-        path = str(item.get("path") or "")
-        if not Path(path).exists():
-            continue
-        args += ["-i", path]
-        idx = sum(1 for a in args if a == "-i") - 1
+    available_video = [
+        (item, str(item.get("path") or "")) for item in video_items
+        if Path(str(item.get("path") or "")).is_file()
+    ]
+    source_info = await asyncio.gather(*(asyncio.to_thread(probe, path) for _item, path in available_video))
+    for item, path in available_video:
+        source_start = max(0.0, float(item.get("sourceStart", 0)))
+        args += ["-ss", f"{source_start:.3f}", "-accurate_seek", "-i", path]
+        idx = len(indexed_video)
         media_inputs.append(item)
         indexed_video.append((item, idx))
-        source_info.append(probe(path))
     if not indexed_video:
         raise RuntimeError("None of the timeline video files were found on this machine")
     best_source = max(
@@ -852,12 +905,11 @@ async def render_timeline(
     filters: list[str] = []
     vlabels: list[str] = []
     alabels: list[str] = []
-    timeline_titles: list[dict[str, Any]] = []
     timeline_cursor = 0.0
     audio_base = len(indexed_video)
     sticker_base = audio_base + len(audio_items)
     for position, (item, idx) in enumerate(indexed_video):
-        source_in = float(item.get("sourceStart", 0))
+        source_in = max(0.0, float(item.get("sourceStart", 0)))
         duration = max(0.2, float(item.get("duration", 5)))
         effects = item.get("effects") if isinstance(item.get("effects"), dict) else {}
         try:
@@ -865,14 +917,8 @@ async def render_timeline(
         except (TypeError, ValueError):
             speed = 1.0
         source_duration = max(0.05, float(item.get("sourceDuration") or duration * speed))
-        if item.get("clip_id") and str(item.get("label") or "").strip():
-            title_end = timeline_cursor + min(duration, max(1.4, min(2.8, duration * 0.22)))
-            timeline_titles.append({
-                "text": str(item["label"])[:100], "start": timeline_cursor,
-                "end": title_end, "kind": "title",
-            })
         trim = (
-            f"trim=start={source_in:.3f}:duration={source_duration:.3f},"
+            f"setpts=PTS+{source_in:.3f}/TB,trim=start={source_in:.3f}:duration={source_duration:.3f},"
             f"setpts=(PTS-STARTPTS)/{speed:.3f},fps=30"
         )
         regions = item.get("regions") or []
@@ -899,7 +945,9 @@ async def render_timeline(
                 if focus is None and not regions else None
             )
             crop = _crop_filter(focus)
-            video_filter = f"trim=start={source_in:.3f}:duration={source_duration:.3f}"
+            video_filter = (
+                f"setpts=PTS+{source_in:.3f}/TB,trim=start={source_in:.3f}:duration={source_duration:.3f}"
+            )
             if moving_crop:
                 video_filter += "," + moving_crop
             elif crop:
@@ -932,7 +980,10 @@ async def render_timeline(
         vlabels.append(f"[{graded}]")
         media = source_info[position]
         if media.get("audio_codec"):
-            audio_filter = f"atrim=start={source_in:.3f}:duration={source_duration:.3f},asetpts=PTS-STARTPTS"
+            audio_filter = (
+                f"asetpts=PTS+{source_in:.3f}/TB,atrim=start={source_in:.3f}:duration={source_duration:.3f},"
+                "asetpts=PTS-STARTPTS"
+            )
             if abs(speed - 1.0) > 0.01:
                 audio_filter += f",{_atempo_filter(speed)}"
             audio_filter += f",atrim=0:{duration:.3f}"
@@ -945,15 +996,8 @@ async def render_timeline(
     filters.append("".join(alabels) + f"concat=n={len(alabels)}:v=0:a=1[acat]")
 
     total = timeline_cursor
+    encoder = _encoder()
     current = "vcat"
-    captions = list(tracks.get("captions") or []) + timeline_titles
-    caption_style = timeline.get("caption_style") or {"preset": "hype"}
-    if caption_style.get("preset", "hype") == "none":
-        captions = [caption for caption in captions if caption.get("kind") == "title"]
-    if captions:
-        ass_path = write_ass(captions, caption_style)
-        filters.append(f"[{current}]subtitles=filename='{escape_filter_path(ass_path)}'[cap]")
-        current = "cap"
     for offset, item in enumerate(sticker_items):
         start = float(item.get("start", 0))
         end = float(item.get("end", min(total, start + 3)))
@@ -994,17 +1038,13 @@ async def render_timeline(
     )
     filters.append(f"[{current}]scale=in_range=auto:out_range=tv,setsar=1,format=yuv420p[vout]")
     args += [
+        "-filter_complex_threads", str(_render_thread_count()),
         "-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]",
-        *_thread_args(), *_video_codec_args(),
+        *_thread_args(), *_video_codec_args(encoder),
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
         "-t", f"{total:.3f}", "-progress", "pipe:1", "-nostats", output,
     ]
-    await encode(args, total, on_progress)
-    try:
-        _validate_mp4(output)
-    except Exception:
-        Path(output).unlink(missing_ok=True)
-        raise
+    await _encode_validated_mp4(args, total, on_progress, encoder=encoder)
     return output
 
 

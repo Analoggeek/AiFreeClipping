@@ -1,8 +1,8 @@
 import asyncio
 
-from app.main import _caption_words_in_window
+from app.schemas import ClipProposalRequest
 from app.services.scoring import (
-    Candidate, RerankResult, Suggestion, build_features, make_caption, make_title,
+    Candidate, RerankResult, Suggestion, build_features, make_title,
     propose, refine_with_llm, window_score,
 )
 
@@ -29,6 +29,71 @@ def test_features_aligned_and_hook_boost():
     assert reasons
 
 
+def test_empty_features_score_zero_and_do_not_create_filler_clips():
+    assert window_score([0.0] * 20, [0.0] * 20, [0.0] * 20, 0, 10) == (0.0, [])
+    clips = propose(
+        [{"id": "m1", "title": "Silent source", "duration": 40}],
+        {"m1": {"segments": []}},
+        {"m1": {"timeline": []}},
+        count=5, min_duration=5, max_duration=10,
+    )
+    assert clips == []
+
+
+def test_segment_text_is_used_when_word_timestamps_are_missing():
+    transcript = {"segments": [{
+        "start": 10, "end": 15, "text": "Wait, a shocking comeback!", "words": [],
+    }]}
+    speech, keywords, visual = build_features(transcript, {"timeline": []}, 30)
+    assert sum(speech) > 0
+    assert sum(keywords) >= 3.0
+    clips = propose(
+        [{"id": "m1", "title": "Match", "duration": 30}],
+        {"m1": transcript}, {"m1": {"timeline": []}},
+        count=3, min_duration=5, max_duration=10,
+    )
+    assert clips
+    assert clips[0].score > 22
+    assert clips[0].reasons
+    assert "steady engagement" not in clips[0].reasons
+
+
+def test_visual_spike_beats_earlier_flat_windows():
+    candidates = propose(
+        [{"id": "m1", "title": "Game", "duration": 120}],
+        {"m1": {"segments": []}},
+        {"m1": {"timeline": [
+            {"t": t, "activity": 0.05} for t in range(0, 120, 2)
+        ] + [{"t": 84, "activity": 1.0}]}},
+        count=1, min_duration=5, max_duration=5,
+    )
+    assert len(candidates) == 1
+    assert 78 <= candidates[0].start <= 84
+    assert candidates[0].score > 22
+    assert "visual activity spike" in candidates[0].reasons
+
+
+def test_clip_proposal_request_and_scorer_accept_counts_over_one_hundred():
+    requested_count = 1000
+    assert ClipProposalRequest(media_ids=["m1"], count=requested_count).count == requested_count
+
+    duration = 1250
+    words = [
+        {"word": "wait", "start": float(t), "end": float(t) + 0.2, "probability": 0.95}
+        for t in range(10, 1210, 10)
+    ]
+    candidates = propose(
+        [{"id": "m1", "title": "Long match", "duration": duration}],
+        {"m1": {"segments": [{
+            "start": 0, "end": duration, "text": "Wait moments", "words": words,
+        }]}},
+        {"m1": {"timeline": []}},
+        count=requested_count, min_duration=5, max_duration=5,
+    )
+    assert len(candidates) == 120
+    assert all(candidate.score > 22 for candidate in candidates)
+
+
 def test_propose_returns_non_overlapping_windows():
     media = [{"id": "m1", "title": "Match", "duration": 120}]
     transcript = {
@@ -45,52 +110,35 @@ def test_propose_returns_non_overlapping_windows():
     assert all(c.media_id == "m1" for c in candidates)
     assert all(c.end > c.start for c in candidates)
     assert len(candidates) <= 3
-    assert all("#Shorts" in c.title for c in candidates)
+    assert all("#" not in c.title for c in candidates)
 
 
-def test_make_title_fallback():
-    title, hook = make_title("", "shorts", "Epic finish")
-    assert "Epic finish" in title
-    assert hook == ""
+def test_make_title_uses_plain_factual_text_or_source_fallback():
+    assert make_title("A clear goal. Then the players celebrate.", "Match highlights") == "A clear goal."
+    assert make_title("goal", "Match highlights") == "goal"
+    assert make_title("", "Match highlights") == "Match highlights"
+    assert make_title("") == "Video moment"
+    assert "#" not in make_title("A clear goal.")
+    assert "you need to see this" not in make_title("goal")
 
 
-def test_make_caption_cleans_and_limits_transcript_copy():
-    caption = make_caption("  That was incredible .\nThe team made a smart comeback! A third sentence.")
-    assert caption == "That was incredible. The team made a smart comeback!"
-    assert make_caption("", "Epic finish #Shorts") == "Epic finish."
-    assert len(make_caption("word " * 200)) <= 240
-
-
-def test_caption_window_uses_word_timing_or_segment_fallback():
-    analysis = {"segments": [
-        {"start": 0, "end": 2, "text": "hello there", "words": [
-            {"word": " hello", "start": 0.2, "end": 0.6},
-            {"word": " there", "start": 0.8, "end": 1.2},
-        ]},
-        {"start": 2, "end": 4, "text": "a segment without aligned words", "words": []},
-        {"start": 5, "end": 7, "text": "outside", "words": []},
-    ]}
-    captions = _caption_words_in_window(analysis, 1, 3)
-    assert [item["word"] for item in captions[:1]] == [" there"]
-    assert captions[1] == {"text": "a segment without aligned words", "start": 2, "end": 3}
-
-
-def test_llm_caption_refinement_preserves_clip_timing():
+def test_llm_prompt_keeps_titles_platform_neutral_and_factual():
     candidate = Candidate(
-        media_id="m1", start=12.5, end=24.0, score=61,
-        title="Old hook", transcript="The last-second finish changed the whole match.",
+        media_id="media-1", start=1, end=15, score=50, title="Goal moment",
+        transcript="A player scores a goal.",
     )
+    captured = {}
 
     async def fake_llm(prompt, schema, **kwargs):
-        assert "preserve the transcript's language" in prompt
-        assert kwargs["temperature"] == 0.15
+        captured["prompt"] = prompt
         return RerankResult(suggestions=[Suggestion(
-            index=0, score=88, title="A last-second finish!", reason="Clear payoff",
-            caption="The match turned on one final play.",
+            index=0, score=90, title="Player scores a goal", reason="Clear action",
         )])
 
-    result = asyncio.run(refine_with_llm([candidate], fake_llm, platform="reels"))
-    assert result[0].start == 12.5 and result[0].end == 24.0
-    assert result[0].title == "A last-second finish!"
-    assert result[0].caption == "The match turned on one final play."
-    assert result[0].score == 74.5
+    result = asyncio.run(refine_with_llm([candidate], fake_llm))
+    assert result[0].title == "Player scores a goal"
+    assert "plain factual title" in captured["prompt"]
+    assert "platform names" in captured["prompt"]
+    assert "hashtags" in captured["prompt"]
+    assert "YouTube" not in captured["prompt"]
+    assert "TikTok" not in captured["prompt"]

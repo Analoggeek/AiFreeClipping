@@ -21,6 +21,16 @@ def _at(path: list[list[float]], t: float) -> float:
     return path[-1][1]
 
 
+def test_motion_normalization_does_not_turn_low_level_noise_into_a_peak():
+    quiet = [{"activity": 0.001}, {"activity": 0.01}]
+    vision._normalize_activity(quiet)
+    assert max(sample["activity"] for sample in quiet) < 0.1
+
+    active = [{"activity": 0.0}, {"activity": 0.5}]
+    vision._normalize_activity(active)
+    assert active[-1]["activity"] == 1.0
+
+
 def test_long_sources_spread_the_analysis_budget_over_the_whole_video():
     # 30,000 frames at 30 fps is about 17 minutes. A 900-sample cap should
     # lower the sample rate rather than accidentally stopping after frame 900.
@@ -210,7 +220,7 @@ def test_ffmpeg_output_follows_a_cut_aware_crop_path(tmp_path):
         "aspect": "9:16", "resolution": "source", "source_width": 640,
         "source_height": 360,
         "crop_path": [[0.0, 0.30], [1.0, 0.30], [1.0001, 0.70], [2.0, 0.70]],
-        "blur_background": True, "caption_style": {"preset": "none"}, "sfx": [],
+        "blur_background": True, "sfx": [],
     }
     encoded = subprocess.run(
         render.build_clip_args(str(source), 0, 2, str(output), options, has_audio=False),
