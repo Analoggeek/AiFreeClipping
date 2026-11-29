@@ -1,5 +1,11 @@
 # Roadmap
 
+## Shipped in v6.0.5 — reliable packaged clip analysis
+
+- Bundle the faster-whisper Silero VAD asset in offline installers and fall back to transcription without VAD if that asset is absent
+- Correct OpenCV sampler detection and use FFmpeg scene analysis when frame sampling is unavailable or returns no frames
+- Recompute stale visual caches, parse scene-change scores correctly, and recognize local fast-speech bursts without creating steady-speech filler
+
 ## Shipped in v6.0.4 — dependable clip discovery-to-MP4 workflow
 
 - Return persisted clip IDs from the background discovery job and open the current run's results immediately when analysis finishes

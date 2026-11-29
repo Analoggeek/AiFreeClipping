@@ -19,19 +19,36 @@ from ..db import db
 from .tracking import ByteTrackLite
 from .utils import run_command
 
-_scene_pattern = re.compile(r"pts_time:([0-9.]+).*?scene_score=([0-9.]+)")
+_scene_frame_pattern = re.compile(
+    r"^frame:\s*\d+\s+pts:\s*\S+\s+pts_time:([0-9]+(?:\.[0-9]+)?)$"
+)
+_scene_score_pattern = re.compile(r"^lavfi\.scene_score=([0-9]+(?:\.[0-9]+)?)$")
+
+
+def _parse_scene_metadata(text: str) -> list[tuple[float, float]]:
+    """Pair timestamps with the scene scores printed by FFmpeg's metadata filter."""
+    cuts: list[tuple[float, float]] = []
+    current_time: float | None = None
+    for line in text.splitlines():
+        line = line.strip()
+        frame_match = _scene_frame_pattern.match(line)
+        if frame_match:
+            current_time = float(frame_match.group(1))
+            continue
+        score_match = _scene_score_pattern.match(line)
+        if current_time is not None and score_match:
+            cuts.append((current_time, float(score_match.group(1))))
+            current_time = None
+    return cuts
 
 
 def _scene_cuts(path: str, threshold: float = 0.25) -> list[tuple[float, float]]:
     cmd = [
         ffmpeg_binary(), "-hide_banner", "-i", path, "-an", "-vf",
-        f"select='gt(scene,{threshold})',showinfo", "-f", "null", "-",
+        f"select='gt(scene,{threshold})',metadata=print:file=-", "-f", "null", "-",
     ]
     proc = run_command(cmd, timeout=300)
-    return [
-        (float(match.group(1)), float(match.group(2)))
-        for match in _scene_pattern.finditer(proc.stderr or "")
-    ]
+    return _parse_scene_metadata(proc.stdout or "")
 
 
 def _crop_region(frame, region: dict[str, float] | None, width: float, height: float):
@@ -45,7 +62,7 @@ def _crop_region(frame, region: dict[str, float] | None, width: float, height: f
 
 
 REFRAME_VERSION = 1
-ACTIVITY_VERSION = 2
+ACTIVITY_VERSION = 3
 _MAX_ANALYSIS_SAMPLES = 900
 
 
@@ -60,76 +77,91 @@ def _sampling_step(source_fps: float, target_fps: float, frame_count: float, max
     return max(desired, budget_step)
 
 
-def _multi_sampler(path: str, fps: float, regions: list[dict[str, float]], max_samples: int = _MAX_ANALYSIS_SAMPLES):
-    """Decode the video once and yield one crop/motion pair per focus region."""
+def _multi_sampler(
+    path: str, fps: float, regions: list[dict[str, float]],
+    max_samples: int = _MAX_ANALYSIS_SAMPLES,
+):
+    """Return a sampler for all focus regions, or None when OpenCV is unavailable."""
     try:
         import cv2  # type: ignore
     except ImportError:
         return None
-    capture = cv2.VideoCapture(path)
-    source_fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
-    max_samples = max(1, max_samples)
-    step = _sampling_step(source_fps, fps, capture.get(cv2.CAP_PROP_FRAME_COUNT), max_samples)
-    width = capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 1
-    height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1
-    previous: list[Any] = [None] * len(regions)
-    index = 0
-    sample_count = 0
+
+    def samples():
+        capture = cv2.VideoCapture(path)
+        source_fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+        sample_limit = max(1, max_samples)
+        step = _sampling_step(source_fps, fps, capture.get(cv2.CAP_PROP_FRAME_COUNT), sample_limit)
+        width = capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 1
+        height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1
+        previous: list[Any] = [None] * len(regions)
+        index = 0
+        sample_count = 0
+        try:
+            while sample_count < sample_limit:
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                if index % step == 0:
+                    crops = []
+                    motions = []
+                    for position, region in enumerate(regions):
+                        crop = _crop_region(frame, region, width, height)
+                        small = cv2.resize(crop, (160, 90))
+                        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+                        motion = float(cv2.absdiff(gray, previous[position]).mean()) / 255.0 if previous[position] is not None else 0.0
+                        previous[position] = gray
+                        crops.append((small, crop))
+                        motions.append(motion)
+                    sample_count += 1
+                    yield index / source_fps, crops, motions
+                index += 1
+        finally:
+            capture.release()
+
+    return samples()
+
+
+def _frame_sampler(
+    path: str, fps: float, region: dict[str, float] | None,
+    max_samples: int = _MAX_ANALYSIS_SAMPLES,
+):
+    """Return a frame sampler, or None when OpenCV is unavailable."""
     try:
-        while sample_count < max_samples:
-            ok, frame = capture.read()
-            if not ok:
-                break
-            if index % step == 0:
-                crops = []
-                motions = []
-                for position, region in enumerate(regions):
+        import cv2  # type: ignore
+    except ImportError:
+        return None
+
+    def samples():
+        capture = cv2.VideoCapture(path)
+        source_fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+        sample_limit = max(1, max_samples)
+        step = _sampling_step(source_fps, fps, capture.get(cv2.CAP_PROP_FRAME_COUNT), sample_limit)
+        index = 0
+        sample_count = 0
+        previous = None
+        width = capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 1
+        height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1
+        try:
+            while sample_count < sample_limit:
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                if index % step == 0:
                     crop = _crop_region(frame, region, width, height)
                     small = cv2.resize(crop, (160, 90))
                     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-                    motion = float(cv2.absdiff(gray, previous[position]).mean()) / 255.0 if previous[position] is not None else 0.0
-                    previous[position] = gray
-                    crops.append((small, crop))
-                    motions.append(motion)
-                sample_count += 1
-                yield index / source_fps, crops, motions
-            index += 1
-    finally:
-        capture.release()
+                    motion = 0.0
+                    if previous is not None:
+                        motion = float(cv2.absdiff(gray, previous).mean()) / 255.0
+                    previous = gray
+                    sample_count += 1
+                    yield index / source_fps, small, motion, crop
+                index += 1
+        finally:
+            capture.release()
 
-
-def _frame_sampler(path: str, fps: float, region: dict[str, float] | None, max_samples: int = _MAX_ANALYSIS_SAMPLES):
-    try:
-        import cv2  # type: ignore
-    except ImportError:
-        return None
-    capture = cv2.VideoCapture(path)
-    source_fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
-    max_samples = max(1, max_samples)
-    step = _sampling_step(source_fps, fps, capture.get(cv2.CAP_PROP_FRAME_COUNT), max_samples)
-    index = 0
-    sample_count = 0
-    previous = None
-    width = capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 1
-    height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1
-    try:
-        while sample_count < max_samples:
-            ok, frame = capture.read()
-            if not ok:
-                break
-            if index % step == 0:
-                crop = _crop_region(frame, region, width, height)
-                small = cv2.resize(crop, (160, 90))
-                gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-                motion = 0.0
-                if previous is not None:
-                    motion = float(cv2.absdiff(gray, previous).mean()) / 255.0
-                previous = gray
-                sample_count += 1
-                yield index / source_fps, small, motion, crop
-            index += 1
-    finally:
-        capture.release()
+    return samples()
 
 
 def _normalize_activity(samples: list[dict[str, Any]], minimum_peak: float = 0.15) -> None:
@@ -445,11 +477,16 @@ def _analyze_one(
                 })
             previous_sample_t = t
     else:
+        tracks_created = 0
+
+    if not samples:
         used_engine = "ffmpeg-scene"
         cuts = scene_changes if scene_changes is not None else _scene_cuts(path)
         report(50, "Detecting scene changes…")
-        samples = [{"t": t, "activity": min(1.0, score * 2.5), "people": 0, "detections": 0} for t, score in cuts]
-        tracks_created = 0
+        samples = [
+            {"t": t, "activity": min(1.0, score * 2.5), "people": 0, "detections": 0}
+            for t, score in cuts
+        ]
 
     report(80, "Building activity timeline…")
     _normalize_activity(samples)
@@ -511,10 +548,13 @@ def analyze_sync(
                     "people": len({track.track_id for track in tracks}),
                     "detections": len(detections),
                 })
-    else:
+    if not any(per_region):
         used_engine = "ffmpeg-scene"
         cuts = _scene_cuts(path)
-        samples = [{"t": t, "activity": min(1.0, score * 2.5), "people": 0, "detections": 0} for t, score in cuts]
+        samples = [
+            {"t": t, "activity": min(1.0, score * 2.5), "people": 0, "detections": 0}
+            for t, score in cuts
+        ]
         per_region = [list(samples) for _ in selected]
 
     for samples in per_region:

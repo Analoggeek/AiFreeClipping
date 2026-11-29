@@ -73,6 +73,43 @@ def test_visual_spike_beats_earlier_flat_windows():
     assert "visual activity spike" in candidates[0].reasons
 
 
+def test_fast_speech_is_a_candidate_only_when_it_spikes_above_source_baseline():
+    def words(rate: float, start: float, end: float) -> list[dict]:
+        result = []
+        at = start
+        while at < end - 0.2:
+            result.append({
+                "word": "ordinary", "start": at, "end": min(end, at + 0.16),
+                "probability": 0.95,
+            })
+            at += 1 / rate
+        return result
+
+    steady_words = words(2.6, 0, 30)
+    steady = propose(
+        [{"id": "steady", "title": "Steady dialogue", "duration": 30}],
+        {"steady": {"segments": [{
+            "start": 0, "end": 30, "text": "ordinary dialogue", "words": steady_words,
+        }]}},
+        {"steady": {"timeline": []}},
+        count=1, min_duration=5, max_duration=5,
+    )
+    assert steady == []  # no arbitrary cut from uniformly paced speech
+
+    burst_words = words(1.0, 0, 15) + words(3.5, 15, 23) + words(1.0, 23, 40)
+    burst = propose(
+        [{"id": "burst", "title": "Dialogue with a fast section", "duration": 40}],
+        {"burst": {"segments": [{
+            "start": 0, "end": 40, "text": "ordinary dialogue", "words": burst_words,
+        }]}},
+        {"burst": {"timeline": []}},
+        count=1, min_duration=5, max_duration=5,
+    )
+    assert len(burst) == 1
+    assert burst[0].start < 23 and burst[0].end > 15
+    assert "fast speech burst above source baseline" in burst[0].reasons
+
+
 def test_clip_proposal_request_and_scorer_accept_counts_over_one_hundred():
     requested_count = 1000
     assert ClipProposalRequest(media_ids=["m1"], count=requested_count).count == requested_count

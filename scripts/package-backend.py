@@ -73,6 +73,7 @@ def build(plat: str, arch: str, skip_pyinstaller: bool = False) -> Path:
             "--hidden-import", "uvicorn.protocols.http.auto",
             "--hidden-import", "yt_dlp",
             "--hidden-import", "faster_whisper",
+            "--collect-data", "faster_whisper",
             "--hidden-import", "cv2",
             "--exclude-module", "torch",
             "--exclude-module", "torchvision",
