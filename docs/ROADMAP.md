@@ -1,5 +1,10 @@
 # Roadmap
 
+## Shipped in v6.0.7
+
+- Delegate Maximum quality format selection to yt-dlp's adaptive default while preserving explicit 1080p/720p limits
+- Explain unavailable-format download errors with actionable browser-cookie/retry guidance and preserve underlying diagnostics in logs
+
 ## Shipped in v6.0.6
 
 - Report detailed, audio-position Whisper progress during clip analysis and show the selected model/device plus elapsed transcription time

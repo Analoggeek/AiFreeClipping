@@ -14,6 +14,22 @@ logger = logging.getLogger(__name__)
 def _user_facing_error(kind: str, error: Exception, payload: Any) -> str:
     message = str(error)
     lowered = message.casefold()
+    is_unavailable_format = kind == "download" and any(
+        phrase in lowered for phrase in ("requested format is not available", "no video formats found")
+    )
+    if is_unavailable_format:
+        payload_browser = payload.get("cookies_from_browser") if isinstance(payload, dict) else None
+        if payload_browser:
+            return (
+                "No compatible format was returned for this link. In Downloader, try a different browser under "
+                "YouTube sign-in or choose ‘Do not use browser cookies’, then retry. YouTube may temporarily "
+                "restrict available formats."
+            )
+        return (
+            "No compatible format was returned for this link. If it is YouTube, try a signed-in browser under "
+            "YouTube sign-in or retry later; YouTube may temporarily restrict available formats."
+        )
+
     is_youtube_sign_in = kind == "download" and any(
         phrase in lowered for phrase in ("sign in to confirm", "not a bot", "cookies-from-browser")
     )

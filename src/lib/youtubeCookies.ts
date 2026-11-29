@@ -45,5 +45,10 @@ export function formatYouTubeDownloadError(message: string, browser: YouTubeCook
       ? `Could not read ${browserName} cookies. Confirm it is installed and signed in to YouTube; close the browser and retry.`
       : 'Could not read browser cookies. Choose a browser signed in to YouTube in Downloader, then retry.';
   }
+  if (/requested format is not available|no video formats found/i.test(message)) {
+    return browserName
+      ? `No compatible format was returned. In Downloader, try a different browser or choose “Do not use browser cookies”, then retry. YouTube may temporarily restrict available formats.`
+      : 'No compatible format was returned. If this is YouTube, try a signed-in browser or retry later; YouTube may temporarily restrict available formats.';
+  }
   return message;
 }
