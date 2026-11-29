@@ -17,6 +17,16 @@ FORMATS = {
 }
 
 
+def _cookie_options(cookies_file: str | None = None, cookies_from_browser: str | None = None) -> dict[str, Any]:
+    """Use authentication only when explicitly selected by the user."""
+    options: dict[str, Any] = {}
+    if cookies_file:
+        options["cookiefile"] = cookies_file
+    if cookies_from_browser:
+        options["cookiesfrombrowser"] = (cookies_from_browser,)
+    return options
+
+
 def _ydl_options(request, folder: Path, job_id: str | None = None) -> dict[str, Any]:
     audio_only = request.quality == "audio"
     opts: dict[str, Any] = {
@@ -33,8 +43,7 @@ def _ydl_options(request, folder: Path, job_id: str | None = None) -> dict[str, 
         "socket_timeout": 30,
         "ignoreerrors": False,
     }
-    if request.cookies_file:
-        opts["cookiefile"] = request.cookies_file
+    opts.update(_cookie_options(request.cookies_file, request.cookies_from_browser))
     if job_id:
         def progress(hook: dict[str, Any]) -> None:
             from ..jobs import jobs
@@ -60,10 +69,16 @@ def _require_ytdlp():
         raise RuntimeError("yt-dlp is not installed. Run: pip install -r backend/requirements.txt") from exc
 
 
-def inspect(url: str, playlist: bool = False) -> dict[str, Any]:
-    """Read metadata only (no download)."""
+def inspect(
+    url: str,
+    playlist: bool = False,
+    cookies_file: str | None = None,
+    cookies_from_browser: str | None = None,
+) -> dict[str, Any]:
+    """Read metadata only (no download), optionally using local browser cookies."""
     yt_dlp = _require_ytdlp()
     opts = {"quiet": True, "no_warnings": True, "skip_download": True, "extract_flat": "in_playlist"}
+    opts.update(_cookie_options(cookies_file, cookies_from_browser))
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     if not info:

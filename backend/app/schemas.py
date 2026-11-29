@@ -13,6 +13,9 @@ class DownloadRequest(BaseModel):
     folder: str | None = None
     playlist_items: str | None = None
     cookies_file: str | None = None
+    cookies_from_browser: Literal[
+        "brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale"
+    ] | None = None
 
 
 class ImportRequest(BaseModel):

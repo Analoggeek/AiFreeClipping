@@ -23,6 +23,8 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 - **One connected workflow** — download → analyse → clip → edit → export.
 - **Professional editor** — video, sticker and audio tracks, sound effects, stock media, AI image generation and a generated-clips list that adds source cuts directly to the timeline.
 - **Composition-aware clipping** — arrange gameplay/player panels with adjustable proportions and export-matched clean, neon or double outlines; see the same composition in the live preview, individual renders and timeline exports. On full-frame portrait clips, available local tracking can follow a visible subject and snap at scene cuts.
+- **Progress you can follow** — see Whisper's per-video audio position, model/device and transcription time; choose Fast, Balanced or Accurate decoding for your speed/accuracy preference.
+- **YouTube browser sign-in (optional)** — use a signed-in local browser profile for downloads and playlists when YouTube requires it. Cookie contents are read locally and not saved by the app; YouTube can still challenge a session.
 - **Reliable exports** — neutral-contrast Rec.709 H.264/AAC MP4s with fast-start metadata and real `.mp4` download filenames for QuickTime. Exports have no app watermark by default; add your own channel logo in Settings if you want one.
 - **Hardware aware** — uses NVENC / Apple VideoToolbox when available, otherwise optimized libx264; CPU/RAM/GPU usage lives in the sidebar.
 - **Automatic models** — on first launch the app detects RAM and GPU memory, then installs a balanced Whisper/Gemma/YOLOX set for that hardware. Large image models and cloud APIs remain optional; SDXL can use a checkpoint already on disk.
@@ -35,8 +37,8 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 
 | Stage | What you get |
 |---|---|
-| **Download** | Paste a YouTube/Instagram/TikTok/Twitch URL (or 1000+ yt-dlp sites), choose max quality, and download full playlists with item selection. YouTube remains a source-download option; local file import works too. |
-| **Understand** | Local Whisper transcript features for moment scoring, YOLOX Nano ONNX + ByteTrack-style tracking (Torch-free in packaged builds), scene changes and hardware-matched Gemma 2/3 reranking. Transcripts are not rendered as subtitles. |
+| **Download** | Paste a YouTube/Instagram/TikTok/Twitch URL (or 1000+ yt-dlp sites), choose max quality, and download full playlists with item selection. Optionally use cookies from a signed-in browser for YouTube; the app does not save cookie contents, and YouTube may still require verification. Local file import works too. |
+| **Understand** | Whisper transcript features for moment scoring, with per-video audio progress, active model/device and elapsed time. Choose Fast / Balanced / Accurate decoding (beam 1 / 3 / 5). CTranslate2 uses CUDA when available; MPS requires an MPS-enabled build, so standard Apple Silicon installers use CPU. Also includes YOLOX Nano ONNX + ByteTrack-style tracking and scene changes; transcripts are not rendered as subtitles. |
 | **Clip** | Evidence-backed, non-overlapping moments ranked from one source or a batch of videos. Request any number; the scorer returns distinct high-signal moments it can support rather than padding with weak cuts. Review the cut points, then render them into MP4s and download the finished files. |
 | **Enhance** | Procedural royalty-free SFX, music beds, stickers, blurred-background 9:16 reframing, speed/color controls and an optional user-supplied channel watermark. |
 | **Edit** | CapCut-style timeline with resizable Media, video preview, Inspector and Timeline panels; drag-resizable player, reset-to-default layout, split/trim, generated clips, stock search and Nano Banana / SDXL art. |
@@ -44,18 +46,18 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 
 ## Quick start
 
-### 1. Install v6.0.5 (recommended)
+### 1. Install v6.0.6 (recommended)
 
-The v6.0.5 installers include the app, Python engine, FFmpeg, platform icons and the Silero VAD asset required by bundled speech transcription. Download the build for your machine:
+The v6.0.6 installers include the app, Python engine, FFmpeg, platform icons and the Silero VAD asset required by bundled speech transcription. Download the build for your machine:
 
-- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Windows-x64.exe)
-- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Windows-arm64.exe)
-- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-x64.zip)
-- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-macOS-arm64.zip)
-- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Linux-x86_64.AppImage)
-- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/AI-Clipper-Pro-6.0.5-Linux-amd64.deb)
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-arm64.zip)
+- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Linux-amd64.deb)
 
-[View the v6.0.5 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.5) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.5/manifest.json)
+[View the v6.0.6 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.6) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/manifest.json)
 
 The engine, FFmpeg and icons are bundled; model weights install from the app's **Local Models** page. If a macOS DMG will not mount, verify its checksum and use the matching ZIP. On first launch, remove the download quarantine with `xattr -cr "/Applications/AI Clipper Pro.app"` if macOS blocks it. [Latest release](https://github.com/Analoggeek/AiFreeClipping/releases/latest).
 
@@ -90,7 +92,9 @@ Open the URL printed in the terminal. The local token is read from `~/.AiFreeCli
 
 ## Hardware & performance
 
-The sidebar shows live CPU, RAM, disk, GPU and worker count. Rendering automatically prefers NVIDIA NVENC or Apple VideoToolbox, then falls back to libx264.
+The sidebar shows live CPU, RAM, disk, GPU and worker count. Rendering automatically prefers NVIDIA NVENC or Apple VideoToolbox, then falls back to libx264. Whisper uses the device supported by the installed CTranslate2 backend; standard packaged Apple Silicon builds use CPU/int8 unless an experimental MPS-enabled build is installed. No Metal speedup is assumed.
+
+In **Settings → Transcription speed**, select **Fast** (beam 1), **Balanced** (beam 3, default) or **Accurate** (beam 5). Lower beams can reduce transcription work at some cost to accuracy; word timestamps stay enabled for clip scoring. During analysis, progress follows the audio position for each video and shows the active model/device and elapsed inference time.
 
 ```bash
 export RENDER_WORKERS=4     # requested parallel batch count (bounded by the per-job CPU budget)
@@ -130,7 +134,7 @@ Auto Edit and batch exports budget worker and FFmpeg filter/codec threads togeth
 ## Build installers
 
 ```bash
-bash scripts/release-all.sh 6.0.5 --all
+bash scripts/release-all.sh 6.0.6 --all
 ```
 
 By default, the script builds and verifies the full eight-installer matrix (Windows x64/ARM64, macOS Intel/Apple Silicon DMG + ZIP, Linux x64 AppImage/DEB) in GitHub Actions without publishing. The all-target dispatch requires a clean working tree with the current branch pushed to `origin`, so CI builds the exact source revision. Add `--publish` only when the full matrix is ready; the workflow then creates the GitHub Release with checksums. See [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).

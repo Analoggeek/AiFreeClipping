@@ -1,5 +1,13 @@
 # Roadmap
 
+## Shipped in v6.0.6
+
+- Report detailed, audio-position Whisper progress during clip analysis and show the selected model/device plus elapsed transcription time
+- Offer Fast / Balanced / Accurate beam-size presets (1 / 3 / 5) to let users trade transcription accuracy for speed
+- Probe the installed CTranslate2 backend and use Whisper MPS only when the installed build supports it; otherwise fall back to CPU instead of relying on unrelated Metal availability
+- Allow optional local browser cookies for YouTube downloads and playlists to work with an authenticated session when YouTube permits it; surface clearer sign-in guidance without saving cookie contents
+- Distinguish download-job queue failures from worker failures, log the underlying exception and keep common YouTube authentication errors actionable
+
 ## Shipped in v6.0.5 — reliable packaged clip analysis
 
 - Bundle the faster-whisper Silero VAD asset in offline installers and fall back to transcription without VAD if that asset is absent

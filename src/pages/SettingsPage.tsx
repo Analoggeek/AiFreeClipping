@@ -1,16 +1,36 @@
 import { useEffect, useState } from 'react';
-import { Cpu, ExternalLink, FolderOpen, HardDrive, ImagePlus, KeyRound, LoaderCircle, ShieldCheck, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { Cpu, ExternalLink, FolderOpen, HardDrive, ImagePlus, KeyRound, LoaderCircle, ShieldCheck, Sparkles, Trash2, Volume2, type LucideIcon } from 'lucide-react';
 import { api } from '../api';
 import type { AutoEditOptions } from '../types';
 import { Panel } from '../components/common';
 import logo from '../../brand/logo.svg';
 
-const FIELDS = [
+type SettingsField = {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  placeholder?: string;
+  secret?: boolean;
+  defaultValue?: string;
+  helper?: string;
+  options?: Array<{ value: string; label: string }>;
+};
+
+const FIELDS: SettingsField[] = [
   { key: 'gemini_api_key', label: 'Gemini API key (Nano Banana)', icon: KeyRound, placeholder: 'Optional — leave empty for fully local SDXL', secret: true },
   { key: 'pexels_api_key', label: 'Pexels API key', icon: KeyRound, placeholder: 'Free key from pexels.com/api' },
   { key: 'pixabay_api_key', label: 'Pixabay API key', icon: KeyRound, placeholder: 'Free key from pixabay.com/api/docs' },
   { key: 'ollama_model', label: 'Ollama model', icon: Cpu, placeholder: 'gemma2:7b' },
   { key: 'whisper_model', label: 'Whisper model', icon: Sparkles, placeholder: 'small / medium / large-v3' },
+  {
+    key: 'whisper_beam_size', label: 'Transcription speed', icon: Cpu, defaultValue: '3',
+    helper: 'Fast can lower transcript accuracy slightly; Accurate may take longer. Word timing stays enabled for clip scoring.',
+    options: [
+      { value: '1', label: 'Fast · beam 1' },
+      { value: '3', label: 'Balanced · beam 3 (recommended)' },
+      { value: '5', label: 'Accurate · beam 5' },
+    ],
+  },
   { key: 'comfy_checkpoint', label: 'ComfyUI SDXL checkpoint', icon: HardDrive, placeholder: 'sd_xl_base_1.0.safetensors' },
 ];
 
@@ -111,14 +131,25 @@ export default function SettingsPage({ notify }: { notify: (message: string) => 
 
   return (
     <div className="stack">
-      <Panel title="Settings" subtitle="Keys are stored only in your local SQLite database — never sent anywhere except the provider you choose" action={<button className="primary" onClick={save}>Save settings</button>}>
+      <Panel title="Settings" subtitle="AI preferences and keys are stored locally; keys are only sent to the provider you choose" action={<button className="primary" onClick={save}>Save settings</button>}>
         <div className="form-grid two">
           {FIELDS.map((field) => {
             const Icon = field.icon;
+            const value = values[field.key] ?? field.defaultValue ?? '';
             return (
               <label className="field" key={field.key}>
                 <span>{field.label}</span>
-                <div className="input-row"><Icon size={15} /><input type={field.secret ? 'password' : 'text'} value={values[field.key] || ''} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.key]: event.target.value })} /></div>
+                <div className="input-row">
+                  <Icon size={15} />
+                  {field.options ? (
+                    <select value={value} onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}>
+                      {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                  ) : (
+                    <input type={field.secret ? 'password' : 'text'} value={value} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.key]: event.target.value })} />
+                  )}
+                </div>
+                {field.helper && <small className="hint">{field.helper}</small>}
               </label>
             );
           })}

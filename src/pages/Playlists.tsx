@@ -3,6 +3,13 @@ import { Download, ListVideo, LoaderCircle, Play, RefreshCw } from 'lucide-react
 import { api, pollJob } from '../api';
 import { EmptyState, JobTracker, Panel, Pill } from '../components/common';
 import type { PageProps } from '../App';
+import {
+  formatYouTubeDownloadError,
+  saveYouTubeCookieBrowser,
+  savedYouTubeCookieBrowser,
+  YOUTUBE_COOKIE_BROWSERS,
+  type YouTubeCookieBrowser,
+} from '../lib/youtubeCookies';
 
 type Playlist = { id: string; title: string; url: string; items: Array<{ index: number; title: string; id?: string }>; created_at?: string };
 
@@ -12,6 +19,8 @@ export default function Playlists({ notify, openClipper }: PageProps) {
   const [detail, setDetail] = useState<{ playlist: Record<string, unknown>; media: Array<{ id: string; title: string; duration: number }> } | null>(null);
   const [url, setUrl] = useState('');
   const [range, setRange] = useState('');
+  const [cookiesFromBrowser, setCookiesFromBrowser] = useState<YouTubeCookieBrowser>(savedYouTubeCookieBrowser);
+  const [jobBrowser, setJobBrowser] = useState<YouTubeCookieBrowser>('');
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -32,17 +41,24 @@ export default function Playlists({ notify, openClipper }: PageProps) {
     if (!jobId) return;
     return pollJob(jobId, (job) => {
       if (job.status === 'done') { refresh(); notify('Playlist download finished.'); }
-      if (job.status === 'error') notify(job.error || job.message);
+      if (job.status === 'error') notify(formatYouTubeDownloadError(job.error || job.message, jobBrowser));
       if (job.status === 'cancelled') notify('Playlist download cancelled.');
     });
-  }, [jobId, notify, refresh]);
+  }, [jobId, jobBrowser, notify, refresh]);
 
   const download = async (target: string, playlistItems: string) => {
     setBusy(true);
     try {
-      const result = await api.download({ url: target, mode: 'playlist', quality: 'max', playlist_items: playlistItems || undefined });
+      const result = await api.download({
+        url: target,
+        mode: 'playlist',
+        quality: 'max',
+        playlist_items: playlistItems || undefined,
+        cookies_from_browser: cookiesFromBrowser || undefined,
+      });
+      setJobBrowser(cookiesFromBrowser);
       setJobId(result.job_id);
-    } catch (error) { notify(String(error)); } finally { setBusy(false); }
+    } catch (error) { notify(formatYouTubeDownloadError(String(error), cookiesFromBrowser)); } finally { setBusy(false); }
   };
 
   return (
@@ -60,8 +76,18 @@ export default function Playlists({ notify, openClipper }: PageProps) {
               {busy ? <LoaderCircle size={16} className="spin" /> : <Download size={17} />} Download playlist
             </button>
           </div>
+          <label className="field wide"><span>YouTube sign-in (optional)</span>
+            <select value={cookiesFromBrowser} onChange={(event) => {
+              const browser = event.target.value as YouTubeCookieBrowser;
+              setCookiesFromBrowser(browser);
+              saveYouTubeCookieBrowser(browser);
+            }}>
+              {YOUTUBE_COOKIE_BROWSERS.map((browser) => <option key={browser.value} value={browser.value}>{browser.label}</option>)}
+            </select>
+            <small className="hint">Choose a browser where you are signed in to YouTube. Your browser choice is remembered; yt-dlp reads matching cookies locally for the request, and the app does not store cookie contents. YouTube may still challenge the session.</small>
+          </label>
         </div>
-        {jobId && <JobTracker jobId={jobId} label="Playlist download" />}
+        {jobId && <JobTracker jobId={jobId} label="Playlist download" formatMessage={(message) => formatYouTubeDownloadError(message, jobBrowser)} />}
       </Panel>
 
       <Panel title="Saved playlists" subtitle="Pick a playlist to browse its videos and send them straight to the AI Clipper" action={<button className="ghost-btn" onClick={refresh}><RefreshCw size={15} /> Refresh</button>}>

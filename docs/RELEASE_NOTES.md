@@ -1,5 +1,25 @@
 # Release notes
 
+## v6.0.6 — transparent clip analysis and optional YouTube browser-cookie support
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.0.6-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.0.6-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/AI-Clipper-Pro-6.0.6-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.6/manifest.json)
+
+### Changes
+
+- Show real Whisper transcription progress by video and audio position, including the active model/device and elapsed inference time, instead of leaving discovery at a coarse 3% while the transcript is generated. Progress is mapped across each video's transcription and visual-analysis stages.
+- Add **Fast / Balanced / Accurate** decoding controls in Settings (beam 1 / 3 / 5). Balanced beam 3 is the default; lower beams trade a little transcript accuracy for faster decoding. Word timestamps remain enabled, and each source is still analysed sequentially once rather than transcribed once per requested clip.
+- Select Whisper's actual CTranslate2 backend (CUDA or an MPS-enabled build when available, otherwise CPU) rather than mistaking PyTorch's Metal availability for Whisper acceleration. Standard packaged Apple Silicon builds use CPU/int8 unless a custom CTranslate2 build enables experimental MPS support.
+- Add optional browser-cookie authentication for YouTube in Downloads and Playlists. yt-dlp reads matching cookies locally for the request and the app does not store cookie contents; YouTube may still challenge or block a session.
+- Distinguish download-queue startup failures from background download failures, log the underlying worker exception, and translate common YouTube sign-in/cookie errors into actionable app messages.
+
 ## v6.0.5 — restore packaged speech and visual analysis
 
 ### Downloads

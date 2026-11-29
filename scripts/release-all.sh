@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # AI Clipper Pro — one command to build every offline installer.
 #   bash scripts/release-all.sh                      # build installers for THIS machine
-#   bash scripts/release-all.sh 6.0.5 --all           # build the complete cross-platform matrix (no release)
-#   bash scripts/release-all.sh 6.0.5 --all --publish # build and publish all supported installers
+#   bash scripts/release-all.sh 6.0.6 --all           # build the complete cross-platform matrix (no release)
+#   bash scripts/release-all.sh 6.0.6 --all --publish # build and publish all supported installers
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -53,7 +53,7 @@ if [ -x ".venv/bin/python" ]; then PYTHON=".venv/bin/python"; fi
 echo "== 1/6 Checks =="
 npm run typecheck
 if "$PYTHON" -c "import pytest" 2>/dev/null; then
-  PYTHONPATH=backend "$PYTHON" -m pytest backend/tests -q
+  PYTHONPATH=backend:. "$PYTHON" -m pytest backend/tests -q
 else
   echo "pytest not installed — skipping Python tests"
 fi
