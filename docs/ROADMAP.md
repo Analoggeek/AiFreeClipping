@@ -1,5 +1,11 @@
 # Roadmap
 
+## Shipped in v6.0.4 — dependable clip discovery-to-MP4 workflow
+
+- Return persisted clip IDs from the background discovery job and open the current run's results immediately when analysis finishes
+- Keep the analysis action busy while the job runs, and make batch-render states explicit with results refreshed to show finished MP4 downloads
+- Show clear user feedback for completed, failed and cancelled clip renders; clarify that discovery selects cut points and rendering creates the MP4 files
+
 ## Shipped in v6.0.3 — evidence-led viral moment discovery
 
 - Replace fixed-base clip scores with transcript- and visual-evidence scoring; reject windows without local engagement signals rather than creating sequential filler

@@ -1,5 +1,25 @@
 # Release notes
 
+## v6.0.4 — dependable clip discovery-to-MP4 workflow
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.0.4-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.0.4-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/AI-Clipper-Pro-6.0.4-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.4/manifest.json)
+
+### Changes
+
+- Return persisted clip IDs, status and output fields with each discovery job so the results screen can show and render the exact moments that were just found.
+- Open AI results automatically when analysis finishes, keep the analysis button busy until the background job ends, and make empty/failed analyses visible instead of leaving the user on settings.
+- Label batch rendering **Render MP4s**; clarify that discovery returns cut points and rendering creates downloadable video files.
+- Refresh results after single or batch renders, show the MP4 download links as soon as files are ready, and report render success, failure and cancellation.
+- Keep failed or incomplete runs honest; only successfully rendered files are marked ready for download.
+
 ## v6.0.3 — evidence-led viral moment discovery
 
 ### Downloads

@@ -473,17 +473,26 @@ async def propose_clips(payload: ClipProposalRequest):
             candidates = await scoring.refine_with_llm(
                 candidates, llm.structured, req.llm_model,
             )
+        proposed_clips: list[dict[str, Any]] = []
         for candidate in candidates:
+            clip_id = uid("clip_")
+            clip_data = {
+                **candidate.model_dump(),
+                "id": clip_id,
+                "status": "proposed",
+                "output": None,
+            }
             db.insert(
                 "clips",
                 {
-                    "id": uid("clip_"), "project_id": None, "media_id": candidate.media_id,
+                    "id": clip_id, "project_id": None, "media_id": candidate.media_id,
                     "start": candidate.start, "end": candidate.end, "score": candidate.score,
                     "title": candidate.title, "reason": ", ".join(candidate.reasons),
                     "status": "proposed", "output": None,
                     "metadata": dumps(candidate.model_dump()), "created_at": now(),
                 },
             )
+            proposed_clips.append(clip_data)
         warnings: list[str] = []
         if missing_media_ids:
             warnings.append(f"{len(missing_media_ids)} selected video(s) were no longer in the library and were skipped.")
@@ -494,7 +503,7 @@ async def propose_clips(payload: ClipProposalRequest):
             )
         warnings.extend(analysis_warnings)
         warnings = list(dict.fromkeys(warnings))
-        return {"clips": [item.model_dump() for item in candidates], "warnings": warnings}
+        return {"clips": proposed_clips, "warnings": warnings}
 
     return ok(job_id=jobs.run("clips", work, payload.model_dump()))
 

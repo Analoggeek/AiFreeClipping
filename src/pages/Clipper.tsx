@@ -70,6 +70,7 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
   const [checked, setChecked] = useState<string[]>([]);
   const [renderJobs, setRenderJobs] = useState<Record<string, string>>({});
   const [batchJob, setBatchJob] = useState<string | null>(null);
+  const [batchPending, setBatchPending] = useState(false);
   const [hardwareByClip, setHardwareByClip] = useState<Record<string, Record<string, unknown>>>({});
   const [busy, setBusy] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
@@ -86,6 +87,20 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
     api.clips().then((result) => setCandidates(result.clips)).catch(() => undefined);
   }, [setMediaSelection]);
   useEffect(refresh, [refresh]);
+
+  const refreshRenderedCandidates = useCallback(async () => {
+    try {
+      const result = await api.clips();
+      const byId = new Map<string, Candidate>();
+      for (const clip of result.clips) if (clip.id) byId.set(clip.id, clip);
+      setCandidates((current) => current.map((clip) => {
+        const updated = clip.id ? byId.get(clip.id) : undefined;
+        return updated ? { ...clip, ...updated } : clip;
+      }));
+    } catch {
+      // The render job remains visible; keep the discovered moments if refresh fails.
+    }
+  }, []);
 
   const selectedMedia = media.filter((item) => mediaSelection.includes(item.id));
   const preview = selectedMedia[0];
@@ -242,6 +257,7 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
     if (!requestedIds.length) { notify('Select at least one video first.'); return; }
     setDiscoveryWarnings([]);
     setBusy(true);
+    let jobStarted = false;
     try {
       // Refresh before starting so selections left behind after a library delete
       // cannot submit an ID that no longer exists in the local database.
@@ -276,26 +292,40 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
         ...proposalSettings,
       });
       setJobId(result.job_id);
-    } catch (error) { notify(String(error)); } finally { setBusy(false); }
+      jobStarted = true;
+    } catch (error) { notify(String(error)); }
+    finally { if (!jobStarted) setBusy(false); }
   };
 
   useEffect(() => {
     if (!jobId) return;
     return pollJob(jobId, (job) => {
       if (job.status === 'done') {
-        refresh();
+        const newCandidates = Array.isArray(job.result?.clips)
+          ? job.result.clips as Candidate[]
+          : [];
         const warnings = Array.isArray(job.result?.warnings)
           ? job.result.warnings.map((warning: unknown) => String(warning))
           : [];
+        setCandidates(newCandidates);
+        setChecked([]);
         setDiscoveryWarnings(warnings);
+        setBusy(false);
+        setStep(3);
         notify(warnings.length
           ? `Viral moments are ready. ${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more)` : ''}`
-          : 'Viral moments are ready for review.');
+          : `${newCandidates.length} viral moment(s) are ready. Render MP4s from this screen to create downloadable clips.`);
       }
-      if (job.status === 'error') notify(job.error || job.message);
-      if (job.status === 'cancelled') notify('AI analysis cancelled.');
+      if (job.status === 'error') {
+        setBusy(false);
+        notify(job.error || job.message);
+      }
+      if (job.status === 'cancelled') {
+        setBusy(false);
+        notify('AI analysis cancelled.');
+      }
     });
-  }, [jobId, notify, refresh]);
+  }, [jobId, notify]);
 
   const effectPayload = (clip?: Candidate) => {
     const looks = {
@@ -357,7 +387,8 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
 
   const exportAll = async () => {
     const ids = checked.length ? checked : candidates.map((clip) => clip.id || '').filter(Boolean);
-    if (!ids.length) { notify('No clips to export yet.'); return; }
+    if (!ids.length) { notify('No clips to render yet.'); return; }
+    setBatchPending(true);
     try {
       const effectsByClip = Object.fromEntries(
         candidates.filter((clip) => clip.id && ids.includes(clip.id))
@@ -370,8 +401,14 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
         effectsByClip,
       );
       setBatchJob(result.job_id);
-    } catch (error) { notify(String(error)); }
+    } catch (error) {
+      setBatchPending(false);
+      notify(String(error));
+    }
   };
+
+  const renderCount = checked.length || candidates.length;
+  const renderedCount = candidates.filter((clip) => Boolean(clip.output)).length;
 
   return (
     <div className="stack">
@@ -546,10 +583,13 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
       )}
 
       {step === 3 && (
-        <Panel title="AI-picked clips" subtitle={`${candidates.length} candidates — review, tweak, render or open in the editor`} action={
+        <Panel title="AI-picked clips" subtitle={`${candidates.length} moments found · ${renderedCount} rendered MP4${renderedCount === 1 ? '' : 's'} ready`} action={
           <div className="panel-actions compact">
             <button className="ghost-btn" onClick={() => void copyEffectsToAll()}><Copy size={15} /> Apply look to all</button>
-            <button className="primary" onClick={exportAll}><Download size={16} /> Export selected ({checked.length || candidates.length})</button>
+            <button className="primary" disabled={!renderCount || batchPending} onClick={() => void exportAll()}>
+              {batchPending ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}
+              {batchPending ? 'Rendering MP4s…' : `Render MP4s (${renderCount})`}
+            </button>
           </div>
         }>
           {discoveryWarnings.length > 0 && (
@@ -558,7 +598,13 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
               <div>{discoveryWarnings.map((warning, index) => <p key={`${index}-${warning}`}>{warning}</p>)}</div>
             </div>
           )}
-          {candidates.length === 0 ? <EmptyState icon={<Clapperboard size={30} />} title={discoveryWarnings.length ? 'No high-signal clips found' : 'No clips yet'} detail={discoveryWarnings.length ? 'The source did not contain enough distinct, evidence-backed moments for this request.' : 'Run the AI analysis in step 3 to discover engaging moments.'} /> : (
+          {candidates.length > renderedCount && (
+            <div className="hint-bar" role="status">
+              These are discovered cut points, not MP4 files yet. Click “Render MP4s” to create downloadable clips.
+              {checked.length ? ` ${checked.length} selected clip(s) will render.` : ` No cards selected, so all ${candidates.length} moments will render.`}
+            </div>
+          )}
+          {candidates.length === 0 ? <EmptyState icon={<Clapperboard size={30} />} title={discoveryWarnings.length ? 'No high-signal clips found' : 'No clips yet'} detail={discoveryWarnings.length ? 'The source did not contain enough distinct, evidence-backed moments for this request.' : 'Go to Viral settings and run Find viral moments to discover engaging moments.'} /> : (
             <>
               <div className="candidate-list">
                 {candidates.map((clip, index) => {
@@ -599,10 +645,12 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
                         </div>
                         {renderJobs[clipId] && <JobTracker jobId={renderJobs[clipId]} label="Rendering clip" onDone={(job) => {
                           if (job.status === 'done') {
-                            notify('Clip rendered — find it in Export.');
+                            notify('MP4 rendered — the Download MP4 button is ready below.');
                             if (job.result?.hardware) setHardwareByClip((current) => ({ ...current, [clipId]: job.result!.hardware as Record<string, unknown> }));
-                            refresh();
+                            void refreshRenderedCandidates();
                           }
+                          if (job.status === 'error') notify(job.error || job.message);
+                          if (job.status === 'cancelled') notify('Clip rendering cancelled.');
                         }} />}
                         {hardwareByClip[clipId] && (
                           <div className="hardware-line">
@@ -616,7 +664,21 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
                   );
                 })}
               </div>
-              {batchJob && <JobTracker jobId={batchJob} label="Batch export" />}
+              {batchJob && <JobTracker jobId={batchJob} label="Rendering MP4s" onDone={(job) => {
+                setBatchPending(false);
+                if (job.status === 'done') {
+                  const outputs = Array.isArray(job.result?.outputs) ? job.result.outputs : [];
+                  void refreshRenderedCandidates();
+                  notify(outputs.length
+                    ? `${outputs.length} MP4 clip(s) rendered — Download MP4 buttons are ready above.`
+                    : 'Render finished, but no MP4 files were produced. Check that the source video is still available.');
+                }
+                if (job.status === 'error') {
+                  void refreshRenderedCandidates();
+                  notify(job.error || job.message);
+                }
+                if (job.status === 'cancelled') notify('Batch rendering cancelled.');
+              }} />}
             </>
           )}
           <div className="panel-actions"><button className="ghost-btn" onClick={() => setStep(2)}><ArrowLeft size={15} /> Back</button></div>

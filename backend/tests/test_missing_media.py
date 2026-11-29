@@ -119,6 +119,13 @@ def test_proposal_skips_deleted_media_and_finishes_with_available_sources(tmp_pa
             "1 selected video(s) were no longer in the library and were skipped."
         ]
         assert all(clip["media_id"] == media_id for clip in job["result"]["clips"])
+        assert all(clip["id"].startswith("clip_") for clip in job["result"]["clips"])
+        assert all(clip["status"] == "proposed" and clip["output"] is None for clip in job["result"]["clips"])
+        assert {
+            clip["id"] for clip in job["result"]["clips"]
+        } <= {
+            row["id"] for row in db.query("SELECT id FROM clips WHERE media_id=?", (media_id,))
+        }
     finally:
         db.execute("DELETE FROM analyses WHERE media_id=?", (media_id,))
         db.execute("DELETE FROM clips WHERE media_id=?", (media_id,))
