@@ -23,6 +23,17 @@ def test_download_options_use_only_explicit_cookie_sources(tmp_path):
 
     assert options["cookiefile"] == str(tmp_path / "cookies.txt")
     assert options["cookiesfrombrowser"] == ("safari",)
+    # Maximum quality follows yt-dlp's own format selection, which adapts to
+    # merge support and its current handling of combined formats.
+    assert "format" not in options
+
+
+def test_quality_limited_downloads_keep_their_requested_selector(tmp_path):
+    request = DownloadRequest(url="https://youtu.be/video-id", quality="1080p")
+
+    options = downloader._ydl_options(request, Path(tmp_path))
+
+    assert options["format"] == "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
 
 
 def test_cookie_browser_is_validated():

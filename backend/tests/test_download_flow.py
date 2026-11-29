@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.db import db
+from app.jobs import _user_facing_error
 from app.services import downloader
 
 HEADERS = {"X-AI-Clipper-Token": "aifreeclip-test-token"}
@@ -28,6 +29,20 @@ def test_download_queue_failure_returns_a_specific_json_error(monkeypatch):
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Could not start download: database write failed"}
+
+
+def test_unavailable_format_error_is_explained_without_raw_yt_dlp_guidance():
+    error = RuntimeError(
+        "ERROR: [youtube] video-id: Requested format is not available. "
+        "Use --list-formats for a list of available formats"
+    )
+
+    message = _user_facing_error("download", error, {"cookies_from_browser": "brave"})
+
+    assert "No compatible format was returned" in message
+    assert "different browser" in message
+    assert "Do not use browser cookies" in message
+    assert "--list-formats" not in message
 
 
 def test_downloader_failure_is_reported_on_the_job_not_as_http_500(monkeypatch):

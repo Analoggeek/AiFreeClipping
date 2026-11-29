@@ -34,7 +34,7 @@ def test_removed_features_are_absent_from_openapi_and_request_schemas():
 def test_youtube_download_remains_supported_without_subtitle_artifacts():
     request = DownloadRequest(url="https://www.youtube.com/watch?v=video-id", mode="single")
     options = _ydl_options(request, Path("/tmp"))
-    assert options["format"] == "bestvideo+bestaudio/best"
+    assert "format" not in options  # maximum quality delegates to yt-dlp's current default selector
     assert options["noplaylist"] is True
     assert not any(key.lower().endswith("subtitles") or key.lower().startswith("write") for key in options)
 

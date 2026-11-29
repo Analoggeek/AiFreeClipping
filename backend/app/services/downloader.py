@@ -10,7 +10,6 @@ from ..db import db, dumps, now, uid
 from .utils import probe, safe_name, thumbnail
 
 FORMATS = {
-    "max": "bestvideo+bestaudio/best",
     "1080p": "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
     "720p": "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
     "audio": "bestaudio/best",
@@ -30,7 +29,9 @@ def _cookie_options(cookies_file: str | None = None, cookies_from_browser: str |
 def _ydl_options(request, folder: Path, job_id: str | None = None) -> dict[str, Any]:
     audio_only = request.quality == "audio"
     opts: dict[str, Any] = {
-        "format": FORMATS.get(request.quality, FORMATS["max"]),
+        # Let yt-dlp choose its own default for maximum quality. Its default
+        # selector adapts to available merge support and includes combined
+        # video+audio formats that a hand-written selector can miss.
         "merge_output_format": "mp4" if not audio_only else "m4a",
         "outtmpl": str(folder / "%(title).140s [%(id)s].%(ext)s"),
         "restrictfilenames": False,
@@ -43,6 +44,9 @@ def _ydl_options(request, folder: Path, job_id: str | None = None) -> dict[str, 
         "socket_timeout": 30,
         "ignoreerrors": False,
     }
+    format_selector = FORMATS.get(request.quality)
+    if format_selector:
+        opts["format"] = format_selector
     opts.update(_cookie_options(request.cookies_file, request.cookies_from_browser))
     if job_id:
         def progress(hook: dict[str, Any]) -> None:

@@ -1,5 +1,22 @@
 # Release notes
 
+## v6.0.7 — more resilient maximum-quality downloads
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.0.7-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.0.7-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/manifest.json)
+
+### Changes
+
+- Let yt-dlp select its own adaptive default format for **Maximum quality**, so its current FFmpeg and combined-stream handling determines the best available download. The 1080p and 720p selector behavior is unchanged.
+- Replace raw “Requested format is not available” download errors with guidance to try another browser-cookie setting or retry later; keep the underlying failure in backend logs. YouTube can still restrict formats or require verification.
+
 ## v6.0.6 — transparent clip analysis and optional YouTube browser-cookie support
 
 ### Downloads
