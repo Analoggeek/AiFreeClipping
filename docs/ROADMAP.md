@@ -1,5 +1,10 @@
 # Roadmap
 
+## Shipped in v6.0.8
+
+- Add a saved 50% / 80% / 90% CPU work-budget selector for Auto Edit, batch clip rendering, individual renders and timeline exports
+- Apply the selected target to batch concurrency and FFmpeg thread caps; actual CPU utilization and completion speed remain hardware/workload dependent
+
 ## Shipped in v6.0.7
 
 - Delegate Maximum quality format selection to yt-dlp's adaptive default while preserving explicit 1080p/720p limits

@@ -31,6 +31,15 @@ const FIELDS: SettingsField[] = [
       { value: '5', label: 'Accurate · beam 5' },
     ],
   },
+  {
+    key: 'cpu_performance_percent', label: 'CPU performance target', icon: Cpu, defaultValue: '80',
+    helper: 'Sets the CPU allocation target for clip renders and exports. Higher targets may allow more FFmpeg threads or parallel batch workers; actual CPU use and completion time vary by hardware, media, encoder/GPU, and other workloads.',
+    options: [
+      { value: '50', label: '50% · Balanced' },
+      { value: '80', label: '80% · Faster' },
+      { value: '90', label: '90% · Maximum' },
+    ],
+  },
   { key: 'comfy_checkpoint', label: 'ComfyUI SDXL checkpoint', icon: HardDrive, placeholder: 'sd_xl_base_1.0.safetensors' },
 ];
 

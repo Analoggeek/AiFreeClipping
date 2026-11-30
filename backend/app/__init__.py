@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-FALLBACK_VERSION = "6.0.7"
+FALLBACK_VERSION = "6.0.8"
 
 
 def _package_version() -> str:
