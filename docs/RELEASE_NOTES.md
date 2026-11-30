@@ -1,5 +1,23 @@
 # Release notes
 
+## v6.0.8 — adjustable CPU performance targets
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.0.8-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.0.8-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/manifest.json)
+
+### Changes
+
+- Add a saved **50% / 80% / 90% CPU performance target** in Settings, defaulting to 80%.
+- Apply the selected CPU work budget to Auto Edit and batch-render concurrency, individual clip rendering, and timeline exports by adjusting worker/thread limits.
+- Higher targets may allow more work in parallel, but actual CPU utilization and completion speed depend on the device, media, encoder/GPU, thermals and other workloads.
+
 ## v6.0.7 — more resilient maximum-quality downloads
 
 ### Downloads

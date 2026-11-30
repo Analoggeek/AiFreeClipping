@@ -26,7 +26,7 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 - **Progress you can follow** — see Whisper's per-video audio position, model/device and transcription time; choose Fast, Balanced or Accurate decoding for your speed/accuracy preference.
 - **YouTube browser sign-in (optional)** — use a signed-in local browser profile for downloads and playlists when YouTube requires it. Cookie contents are read locally and not saved by the app; YouTube can still challenge a session.
 - **Reliable exports** — neutral-contrast Rec.709 H.264/AAC MP4s with fast-start metadata and real `.mp4` download filenames for QuickTime. Exports have no app watermark by default; add your own channel logo in Settings if you want one.
-- **Hardware aware** — uses NVENC / Apple VideoToolbox when available, otherwise optimized libx264; CPU/RAM/GPU usage lives in the sidebar.
+- **Hardware aware** — uses NVENC / Apple VideoToolbox when available, otherwise optimized libx264; CPU/RAM/GPU usage lives in the sidebar, and Settings provides 50% / 80% / 90% CPU work-budget targets for rendering and exports.
 - **Automatic models** — on first launch the app detects RAM and GPU memory, then installs a balanced Whisper/Gemma/YOLOX set for that hardware. Large image models and cloud APIs remain optional; SDXL can use a checkpoint already on disk.
 - **Your folders, your rules** — choose where models, downloaded videos and rendered clips go; safely remove downloads without deleting imported files or project-shared sources; every download uses the bundled CA store.
 - **Operations & export** — see, dismiss or cancel background jobs; select all clips, bulk-export them or delete selected clips and safely unshared outputs.
@@ -46,20 +46,22 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 
 ## Quick start
 
-### 1. Install v6.0.7 (recommended)
+### 1. Install v6.0.8 (recommended)
 
-The v6.0.7 installers include the app, Python engine, FFmpeg, platform icons and the Silero VAD asset required by bundled speech transcription. Download the build for your machine:
+The v6.0.8 installers include the app, Python engine, FFmpeg, platform icons and the Silero VAD asset required by bundled speech transcription. Download the build for your machine:
 
-- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Windows-x64.exe)
-- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Windows-arm64.exe)
-- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-x64.zip)
-- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-macOS-arm64.zip)
-- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Linux-x86_64.AppImage)
-- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/AI-Clipper-Pro-6.0.7-Linux-amd64.deb)
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-arm64.zip)
+- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Linux-amd64.deb)
 
-[View the v6.0.7 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.7) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.7/manifest.json)
+[View the v6.0.8 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.8) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/manifest.json)
 
-**v6.0.7 hotfix:** Maximum quality now uses yt-dlp's adaptive format selection; unavailable-format errors give actionable browser-cookie and retry guidance. YouTube can still restrict individual videos or sessions.
+**v6.0.8 CPU performance target:** Settings offers 50%, 80% and 90% work-budget levels for clip rendering and exports. Higher targets may allow more parallel workers or FFmpeg threads; actual CPU usage and completion time depend on the hardware, media and workload.
+
+**Previous v6.0.7 hotfix:** Maximum quality uses yt-dlp's adaptive format selection; unavailable-format errors give actionable browser-cookie and retry guidance. YouTube can still restrict individual videos or sessions.
 
 The engine, FFmpeg and icons are bundled; model weights install from the app's **Local Models** page. If a macOS DMG will not mount, verify its checksum and use the matching ZIP. On first launch, remove the download quarantine with `xattr -cr "/Applications/AI Clipper Pro.app"` if macOS blocks it. [Latest release](https://github.com/Analoggeek/AiFreeClipping/releases/latest).
 
@@ -136,7 +138,7 @@ Auto Edit and batch exports budget worker and FFmpeg filter/codec threads togeth
 ## Build installers
 
 ```bash
-bash scripts/release-all.sh 6.0.7 --all
+bash scripts/release-all.sh 6.0.8 --all
 ```
 
 By default, the script builds and verifies the full eight-installer matrix (Windows x64/ARM64, macOS Intel/Apple Silicon DMG + ZIP, Linux x64 AppImage/DEB) in GitHub Actions without publishing. The all-target dispatch requires a clean working tree with the current branch pushed to `origin`, so CI builds the exact source revision. Add `--publish` only when the full matrix is ready; the workflow then creates the GitHub Release with checksums. See [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).

@@ -24,6 +24,9 @@ from .config import (
 )
 from .db import db, dumps, now, uid
 from .jobs import jobs
+from .performance import (
+    CPU_PERFORMANCE_SETTING, cpu_budget_cores, normalize_cpu_performance_percent,
+)
 from .schemas import (
     ApplyEffectsRequest, AssetDownloadRequest, AssetSearchRequest, AutoEditRequest, ClipProposalRequest,
     ClearDownloadsRequest, ComfyCheckpointRequest, DeleteClipsRequest, DownloadRequest, ExportAllRequest, ExportRequest,
@@ -66,7 +69,7 @@ def ok(**kwargs) -> dict[str, Any]:
 
 
 def _render_budget(total: int, hardware: dict[str, Any]) -> tuple[int, int]:
-    """Bound concurrent FFmpeg work and leave a core available for the UI/API."""
+    """Bound concurrent FFmpeg work by the selected CPU allocation target."""
     try:
         cpu_count = max(1, int(hardware.get("cpu_count") or os.cpu_count() or 1))
     except (TypeError, ValueError):
@@ -76,7 +79,7 @@ def _render_budget(total: int, hardware: dict[str, Any]) -> tuple[int, int]:
     except (TypeError, ValueError):
         requested_workers = min(4, cpu_count)
 
-    usable_cores = max(1, cpu_count - 1)
+    usable_cores = cpu_budget_cores(cpu_count)
     max_workers = max(1, usable_cores // 2)
     workers = max(1, min(max(1, int(total)), requested_workers, max_workers))
     render_threads = max(1, min(8, usable_cores // workers))
@@ -1395,6 +1398,8 @@ def put_settings(payload: SettingsPatch):
     for key, value in payload.values.items():
         if key in {"youtube_client_secret", "YOUTUBE_CLIENT_SECRET", "auto_edit_captions"}:
             continue
+        if key == CPU_PERFORMANCE_SETTING:
+            value = str(normalize_cpu_performance_percent(value))
         db.set_setting(key, value)
     values = db.all_settings()
     values.pop("youtube_client_secret", None)

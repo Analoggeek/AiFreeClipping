@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import EXPORTS, ffmpeg_binary
+from ..performance import cpu_budget_cores
 from .sfx import sfx_path
 from .utils import probe, safe_name
 
@@ -111,14 +112,15 @@ def _video_codec_args(encoder: str | None = None) -> list[str]:
 
 
 def _render_thread_count(options: dict[str, Any] | None = None) -> int:
-    """Resolve the per-render thread cap shared by all FFmpeg processing stages."""
+    """Resolve FFmpeg threads, capped by the saved CPU work-budget target."""
+    allocated_cores = min(8, cpu_budget_cores(os.cpu_count() or 4))
     requested = (options or {}).get("render_threads")
     if requested is None:
-        requested = os.getenv("RENDER_THREADS") or os.getenv("RENDER_WORKERS") or (os.cpu_count() or 4)
+        requested = os.getenv("RENDER_THREADS") or os.getenv("RENDER_WORKERS") or allocated_cores
     try:
-        return max(1, min(8, int(requested)))
-    except (TypeError, ValueError):
-        return max(1, min(8, os.cpu_count() or 4))
+        return max(1, min(8, allocated_cores, int(requested)))
+    except (TypeError, ValueError, OverflowError):
+        return allocated_cores
 
 
 def _thread_args(options: dict[str, Any] | None = None) -> list[str]:

@@ -6,15 +6,30 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.db import db, dumps, now, uid
+from app.performance import CPU_PERFORMANCE_SETTING, normalize_cpu_performance_percent
 import app.main as main_module
 from app.main import app
 from app.services import render
 
 client = TestClient(app)
 HEADERS = {"X-AI-Clipper-Token": "aifreeclip-test-token"}
+
+
+def _saved_setting(key: str) -> tuple[bool, str]:
+    row = db.one("SELECT value FROM settings WHERE key=?", (key,))
+    return row is not None, row["value"] if row else ""
+
+
+def _restore_setting(key: str, previous: tuple[bool, str]) -> None:
+    existed, value = previous
+    if existed:
+        db.set_setting(key, value)
+    else:
+        db.execute("DELETE FROM settings WHERE key=?", (key,))
 
 
 def _wait_for_job(job_id: str, test_client: TestClient = client) -> dict:
@@ -28,13 +43,63 @@ def _wait_for_job(job_id: str, test_client: TestClient = client) -> dict:
     raise AssertionError(f"Job did not finish: {job}")
 
 
-def test_render_budget_reserves_cpu_and_honors_requested_worker_limit():
-    assert main_module._render_budget(70, {"cpu_count": 8, "workers": 4}) == (3, 2)
-    assert main_module._render_budget(70, {"cpu_count": 10, "workers": 1}) == (1, 8)
-    assert main_module._render_budget(1, {"cpu_count": 1, "workers": 4}) == (1, 1)
+def test_render_budget_honors_requested_worker_limit_at_default_target():
+    previous = _saved_setting(CPU_PERFORMANCE_SETTING)
+    db.set_setting(CPU_PERFORMANCE_SETTING, "80")
+    try:
+        assert main_module._render_budget(70, {"cpu_count": 8, "workers": 4}) == (3, 2)
+        assert main_module._render_budget(70, {"cpu_count": 10, "workers": 1}) == (1, 8)
+        assert main_module._render_budget(1, {"cpu_count": 1, "workers": 4}) == (1, 1)
+    finally:
+        _restore_setting(CPU_PERFORMANCE_SETTING, previous)
 
 
-def test_ffmpeg_clip_threads_use_the_auto_edit_budget():
+@pytest.mark.parametrize(
+    ("percent", "expected_budget", "expected_single_render_threads"),
+    [(50, (2, 2), 4), (80, (3, 2), 7), (90, (4, 2), 8)],
+)
+def test_saved_cpu_performance_target_controls_render_budgets(
+    percent, expected_budget, expected_single_render_threads, monkeypatch,
+):
+    previous = _saved_setting(CPU_PERFORMANCE_SETTING)
+    monkeypatch.setattr(render.os, "cpu_count", lambda: 8)
+    monkeypatch.delenv("RENDER_THREADS", raising=False)
+    monkeypatch.delenv("RENDER_WORKERS", raising=False)
+    try:
+        response = client.put(
+            "/api/settings", headers=HEADERS,
+            json={"values": {CPU_PERFORMANCE_SETTING: str(percent)}},
+        )
+        assert response.status_code == 200
+        assert response.json()["values"][CPU_PERFORMANCE_SETTING] == str(percent)
+        assert main_module._render_budget(10, {"cpu_count": 8, "workers": 4}) == expected_budget
+        assert render._render_thread_count() == expected_single_render_threads
+    finally:
+        _restore_setting(CPU_PERFORMANCE_SETTING, previous)
+
+
+def test_unsupported_cpu_performance_targets_fall_back_to_default():
+    assert normalize_cpu_performance_percent("50") == 50
+    assert normalize_cpu_performance_percent("90%") == 90
+    assert normalize_cpu_performance_percent("70") == 80
+    assert normalize_cpu_performance_percent("invalid") == 80
+
+
+def test_settings_api_normalizes_unsupported_cpu_performance_target():
+    previous = _saved_setting(CPU_PERFORMANCE_SETTING)
+    try:
+        response = client.put(
+            "/api/settings", headers=HEADERS,
+            json={"values": {CPU_PERFORMANCE_SETTING: "70"}},
+        )
+        assert response.status_code == 200
+        assert response.json()["values"][CPU_PERFORMANCE_SETTING] == "80"
+    finally:
+        _restore_setting(CPU_PERFORMANCE_SETTING, previous)
+
+
+def test_ffmpeg_clip_threads_use_the_auto_edit_budget(monkeypatch):
+    monkeypatch.setattr(render, "cpu_budget_cores", lambda _cpu_count: 2)
     args = render.build_clip_args(
         "/tmp/source.mp4", 0, 2, "/tmp/output.mp4",
         {"aspect": "9:16", "resolution": "720p", "render_threads": 2, "sfx": []},
