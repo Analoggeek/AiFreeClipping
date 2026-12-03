@@ -99,6 +99,7 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
+          import sys
           from pathlib import Path
 
           path = Path("backend-test-results.log")
@@ -107,9 +108,11 @@ jobs:
           lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
           # Preserve the failure summary in the check-run UI even when raw log
           # downloads are unavailable to a maintainer's diagnostic environment.
-          detail = "\n".join(lines[-160:])[-24000:]
+          detail = "\n".join(lines[-120:])[-12000:]
           escaped = detail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print(f"::error title=Backend regression failure::{escaped}")
+          message = f"::error title=Backend regression failure::{escaped}\n"
+          # Windows runners may use a non-UTF-8 stdout encoding for Python.
+          sys.stdout.buffer.write(message.encode("utf-8", errors="replace"))
           PY
 
       - name: Generate platform icons
