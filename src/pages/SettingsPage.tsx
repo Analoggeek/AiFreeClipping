@@ -23,11 +23,11 @@ const FIELDS: SettingsField[] = [
   { key: 'ollama_model', label: 'Ollama model', icon: Cpu, placeholder: 'gemma2:7b' },
   { key: 'whisper_model', label: 'Whisper model', icon: Sparkles, placeholder: 'small / medium / large-v3' },
   {
-    key: 'whisper_beam_size', label: 'Transcription speed', icon: Cpu, defaultValue: '3',
-    helper: 'Fast can lower transcript accuracy slightly; Accurate may take longer. Word timing stays enabled for clip scoring.',
+    key: 'whisper_beam_size', label: 'Transcription speed', icon: Cpu, defaultValue: '1',
+    helper: 'Fast uses greedy decoding and segment timing. Balanced/Accurate enable word timing and can improve accuracy at the cost of speed. Progress checkpoints work in every mode.',
     options: [
       { value: '1', label: 'Fast · beam 1' },
-      { value: '3', label: 'Balanced · beam 3 (recommended)' },
+      { value: '3', label: 'Balanced · beam 3' },
       { value: '5', label: 'Accurate · beam 5' },
     ],
   },

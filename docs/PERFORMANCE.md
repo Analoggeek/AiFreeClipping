@@ -1,6 +1,22 @@
 # Performance and reliability audit
 
-Last audited: **2 December 2026**. Release: **v6.1.0**.
+Last audited: **3 December 2026**. Release: **v6.2.0**.
+
+## v6.2.0 resumable workflows and ASR workload reduction
+
+| Area | Implementation | Evidence / limit |
+|---|---|---|
+| Transcription durability | Atomic checkpoints store completed segments and cursor. Pause flushes before stopping; resume restores matching work after cancellation or engine restart. | Regression tests cover interruption, resume, duplicate prevention and completed-cache model-load bypass. |
+| Checkpoint correctness | Source/model/output signatures include path, size, nanosecond mtime and head/tail content hash; inference/export settings are fingerprinted. | Corrupt JSON, changed fingerprints, same-size replacement and external output changes are rejected in tests. |
+| Actual ASR work | Fast defaults to beam 1 and segment timing, avoiding beam search and DTW word alignment. CPU threads are configurable up to 16; Balanced/Accurate retain word timing. | These reduce decoder/alignment work, but real speed depends on weights, hardware, audio and thermals. No universal multiplier or two-hour 4K timing is claimed without target-device weights and measurements. |
+| Export resume | Batch clips checkpoint only validated completed outputs; matching completed project exports are reusable. | Native FFmpeg H.264/AAC render, atomic promotion and verified reuse passed. Interrupted current clip/timeline work safely re-renders; partial MP4 append is not claimed. |
+| Output safety | Unique temporary MP4 plus validation plus atomic final rename. Pause/cancel propagate to FFmpeg. | A regression proves interrupted render cannot replace an existing verified final file or leave a partial output. |
+
+### Reproducing the real-world speed report
+
+Use the same source and installed Whisper weights, clear only the relevant transcript checkpoint between measured runs, and compare **Fast** against **Balanced** while recording `transcription_seconds`, model/device, audio duration and thermal state. Do not compare a cached run with an uncached run as an inference benchmark. A 4K source's pixels do not enter Whisper; video-downscaling claims are not a substitute for measuring audio decode and model inference.
+
+## v6.1.0 baseline audit
 
 This pass covered the React/Electron UI, FastAPI job lifecycle, downloader, SQLite access, media probing, scoring, rendering, model/TTS execution, release scripts and dependency audit. It focused on changes that preserve existing output and API behavior while removing avoidable work.
 
@@ -47,7 +63,7 @@ npm run build            # TypeScript + optimized Vite production bundle
 npm audit --audit-level=high
 ```
 
-Verified in this workspace: **174 backend tests**, **4 timeline tests**, TypeScript/Vite production build, clean-install dependency audit with **0 known vulnerabilities**, and Python/shell/Node/diff checks. The full backend suite also passed while the production build ran concurrently, reproducing the load that previously exposed request-loop job cancellation.
+Verified for v6.2.0 in this workspace: **183 backend tests**, TypeScript/Vite production build, clean-install dependency audit with **0 known vulnerabilities**, and a real native FFmpeg render/cache-reuse smoke. The earlier v6.1.0 baseline passed **174 backend tests and 4 timeline tests**; the timeline gate remains mandatory for this release. The full backend suite also passed while the production build ran concurrently, reproducing the load that previously exposed request-loop job cancellation.
 
 A real Uvicorn HTTP smoke test additionally passed with an isolated temporary data home: unauthenticated requests returned 401; a synthetic MP4 was imported, rendered through `/api/exports/batch`, polled to `done`, delivered through a terminal SSE stream that closed correctly, and downloaded byte-for-byte. The real H.264/AAC export was 1.2 seconds and 85,586 bytes.
 

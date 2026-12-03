@@ -1,6 +1,6 @@
 {
   "name": "ai-clipper-pro",
-  "version": "6.1.0",
+  "version": "6.2.0",
   "description": "Local-first AI video clipping, editing and exporting studio — made by analoggeek",
   "author": "analoggeek",
   "license": "MIT",
@@ -60,7 +60,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "brand/logo-mark-3d.svg",
+      "brand/logo-mark.png",
       "package.json"
     ],
     "extraResources": [

@@ -322,7 +322,11 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
       }
       if (job.status === 'cancelled') {
         setBusy(false);
-        notify('AI analysis cancelled.');
+        notify('AI analysis stopped. Saved transcript progress will resume on the next run.');
+      }
+      if (job.status === 'paused') {
+        setBusy(false);
+        notify('AI analysis paused. Use Resume to continue from the saved transcript checkpoint.');
       }
     });
   }, [jobId, notify]);
@@ -578,7 +582,7 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
               {busy ? <LoaderCircle size={16} className="spin" /> : <Scissors size={17} />} Find viral moments
             </button>
           </div>
-          {jobId && <JobTracker jobId={jobId} label="AI analysis pipeline" />}
+          {jobId && <JobTracker jobId={jobId} label="AI analysis pipeline" onResume={(nextId) => { setBusy(true); setJobId(nextId); }} />}
         </Panel>
       )}
 

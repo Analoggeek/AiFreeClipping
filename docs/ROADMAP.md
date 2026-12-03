@@ -1,5 +1,12 @@
 # Roadmap
 
+## Shipped in v6.2.0
+
+- Atomic, source/model/settings-fingerprinted transcription checkpoints with Pause / Resume / Stop and restart recovery.
+- Greedy Fast transcription with segment timing, configurable CPU threads and quality-focused Balanced/Accurate word-timed modes.
+- Fingerprinted verified-export reuse for batch clips and completed project exports; atomic temporary-to-final MP4 promotion.
+- New purple app/installer/website identity and refreshed product documentation.
+
 ## Shipped in v6.1.0
 
 - Accelerate long-video clip scoring with binary-search crop windows and final-selection-only transcript/tracking enrichment

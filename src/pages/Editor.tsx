@@ -260,7 +260,8 @@ export default function Editor({ notify, clipSelection, setMediaSelection }: Pag
         setExportJob(null);
       }
       if (job.status === 'error') { notify(job.error || job.message); setExportJob(null); }
-      if (job.status === 'cancelled') { notify('Export cancelled.'); setExportJob(null); }
+      if (job.status === 'cancelled') { notify('Export stopped; saved checkpoints were kept. Resume is available in Operations.'); setExportJob(null); }
+      if (job.status === 'paused') notify('Project export paused. Use Resume below to continue safely.');
     });
   }, [exportJob, notify]);
 
@@ -1125,7 +1126,7 @@ export default function Editor({ notify, clipSelection, setMediaSelection }: Pag
             </div>
           )}
           {exportOutput && <a className="primary block" href={mediaUrl('/media/file?path=' + encodeURIComponent(exportOutput) + '&download=true')} download><Download size={16} /> Download exported MP4</a>}
-          {exportJob && <JobTracker jobId={exportJob} label="Rendering project" />}
+          {exportJob && <JobTracker jobId={exportJob} label="Rendering project" onResume={setExportJob} />}
         </aside>
 
         <div

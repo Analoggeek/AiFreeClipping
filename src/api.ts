@@ -40,6 +40,8 @@ export const api = {
   jobs: (limit = 100) => request<{ jobs: Job[] }>(`/api/jobs?limit=${Math.max(1, Math.min(1000, Math.trunc(limit)))}`),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
   cancelJob: (id: string) => request<{ ok: boolean; cancelled: boolean }>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
+  pauseJob: (id: string) => request<{ ok: boolean; paused: boolean }>(`/api/jobs/${id}/pause`, { method: 'POST' }),
+  resumeJob: (id: string) => post<{ ok: boolean; job_id: string; resumed: boolean }>(`/api/jobs/${id}/resume`),
   folders: () => request<{ folders: Record<string, string> }>('/api/folders'),
 
   inspect: (url: string, mode = 'auto', cookies_from_browser?: string) => post<{ info: Record<string, unknown> }>('/api/downloads/inspect', {
@@ -120,7 +122,7 @@ export function pollJob(id: string, onUpdate: (job: Job) => void, interval = 900
       const job = await api.job(id);
       failures = 0;
       onUpdate(job);
-      if (['done', 'error', 'cancelled'].includes(job.status)) active = false;
+      if (['done', 'error', 'cancelled', 'paused'].includes(job.status)) active = false;
     } catch {
       // A brief engine restart or busy worker must not silently orphan a
       // long-running render. Back off transient failures, then give up after
