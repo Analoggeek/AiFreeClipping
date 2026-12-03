@@ -41,6 +41,7 @@ from .services.utils import file_stream, probe, thumbnail
 
 app = FastAPI(title="AI Clipper Pro API", version=__version__)
 logger = logging.getLogger(__name__)
+app.router.add_event_handler("shutdown", jobs.shutdown)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -207,8 +208,10 @@ def system_hardware():
 
 
 @app.get("/api/jobs")
-def list_jobs(limit: int | None = None):
-    bounded_limit = max(1, min(limit, 10000)) if limit is not None else None
+def list_jobs(limit: int = 100):
+    # The operations HUD polls this endpoint. Never serialize the complete
+    # multi-session job history (including large results) on every refresh.
+    bounded_limit = max(1, min(limit, 1000))
     return {"jobs": jobs.list(bounded_limit)}
 
 
@@ -525,13 +528,15 @@ async def propose_clips(payload: ClipProposalRequest):
             )
 
         jobs.update(job_id, progress=88, message="Scoring engaging moments…")
-        candidates = scoring.propose(
+        candidates = await asyncio.to_thread(
+            scoring.propose,
             rows, transcripts, visions, req.count, req.min_duration, req.max_duration,
             req.platform, region_map, layout_map, focus_map, split_ratio_map, outline_style_map,
         )
         for row in rows:
             duration = max(0.0, float(row.get("duration") or 0))
-            feature_arrays = scoring.build_features(
+            feature_arrays = await asyncio.to_thread(
+                scoring.build_features,
                 transcripts.get(row["id"]) or {}, visions.get(row["id"]) or {}, duration,
             )
             if not any(any(values) for values in feature_arrays):
@@ -852,7 +857,7 @@ async def auto_edit(payload: AutoEditRequest):
             return {"outputs": [], "edits": [], "count": 0, "warnings": [], "hardware": hardware_info()}
 
         total = len(clip_ids)
-        hardware = hardware_info()
+        hardware = await asyncio.to_thread(hardware_info)
         workers, render_threads = _render_budget(total, hardware)
         semaphore = asyncio.Semaphore(workers)
         clip_progress = [0.0] * total
@@ -1069,7 +1074,8 @@ async def export_batch(payload: ExportAllRequest):
         req = ExportAllRequest(**(p or {}))
         total = max(len(req.clip_ids), 1)
         progress = [0.0] * total
-        hardware = hardware_info()
+        warnings: list[str] = []
+        hardware = await asyncio.to_thread(hardware_info)
         workers, render_threads = _render_budget(total, hardware)
         semaphore = asyncio.Semaphore(workers)
         jobs.update(
@@ -1077,15 +1083,17 @@ async def export_batch(payload: ExportAllRequest):
             message=f"Exporting {total} clip(s) with up to {workers} render worker(s) × {render_threads} FFmpeg thread(s)",
         )
 
-        async def one(index: int, clip_id: str) -> dict[str, str] | None:
+        async def process_one(index: int, clip_id: str) -> dict[str, str] | None:
             async with semaphore:
                 clip = db.loads(db.one("SELECT * FROM clips WHERE id=?", (clip_id,)), "metadata")
                 if not clip:
                     progress[index] = 1.0
+                    warnings.append(f"Clip {clip_id} was not found and was skipped.")
                     return None
                 media = media_row(clip["media_id"])
                 if not media or not Path(str(media.get("path") or "")).is_file():
                     progress[index] = 1.0
+                    warnings.append(f"Clip {clip_id}: source media is missing and was skipped.")
                     return None
                 metadata = _clean_clip_metadata(_clip_metadata(clip))
                 output = render.export_path(f"{clip.get('title', 'clip')}_{clip_id}_{index+1}")
@@ -1171,9 +1179,34 @@ async def export_batch(payload: ExportAllRequest):
                 progress[index] = 1.0
                 return {"clip_id": clip_id, "output": output}
 
+        async def one(index: int, clip_id: str) -> dict[str, str] | None:
+            try:
+                return await process_one(index, clip_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # A missing source or one broken render must not waste all other
+                # completed exports in a large batch.
+                progress[index] = 1.0
+                detail = " ".join(str(exc).split())[:300] or type(exc).__name__
+                warnings.append(f"Clip {clip_id}: {detail}")
+                jobs.update(
+                    job_id,
+                    progress=round(sum(progress) / total * 100, 1),
+                    message=f"Clip {index + 1}/{total} failed; continuing with remaining exports…",
+                )
+                return None
+
         results = await asyncio.gather(*(one(i, cid) for i, cid in enumerate(req.clip_ids)))
-        jobs.update(job_id, progress=100, message="Batch export complete")
-        return {"outputs": [item for item in results if item], "hardware": hardware_info()}
+        outputs = [item for item in results if item]
+        message = "Batch export complete"
+        if warnings:
+            message += f" with {len(warnings)} warning(s)"
+        jobs.update(job_id, progress=100, message=message)
+        return {
+            "outputs": outputs, "count": len(outputs), "total": len(req.clip_ids),
+            "warnings": warnings, "hardware": await asyncio.to_thread(hardware_info),
+        }
 
     return ok(job_id=jobs.run("batch", work, payload.model_dump()))
 

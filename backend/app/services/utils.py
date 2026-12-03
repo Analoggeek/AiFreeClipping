@@ -5,6 +5,7 @@ import json
 import math
 import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -61,13 +62,8 @@ def _probe_from_text(text: str) -> dict[str, Any]:
     }
 
 
-def probe(path: str | Path) -> dict[str, Any]:
-    """Return duration, dimensions, codecs and bitrate for a media file.
-
-    Uses ffprobe when available; offline bundles without ffprobe fall back to
-    parsing `ffmpeg -i` output, so duration and aspect ratio still work.
-    """
-    binary = ffprobe_binary()
+def _probe_binary(binary: str, path: str) -> dict[str, Any]:
+    """Probe a media path with a specific ffprobe/ffmpeg executable."""
     ffprobe_available = "ffprobe" in Path(binary).name.lower()
     data: dict[str, Any] = {}
     text = ""
@@ -105,6 +101,32 @@ def probe(path: str | Path) -> dict[str, Any]:
         "bitrate": int(data.get("format", {}).get("bit_rate") or 0),
         "format": data.get("format", {}).get("format_name", ""),
     }
+
+
+@lru_cache(maxsize=256)
+def _probe_cached(binary: str, path: str, modified_ns: int, size: int) -> dict[str, Any]:
+    """Bounded metadata cache; file stat values are part of the identity key."""
+    del modified_ns, size  # They invalidate the entry but need no subprocess argument.
+    return _probe_binary(binary, path)
+
+
+def probe(path: str | Path) -> dict[str, Any]:
+    """Return duration, dimensions, codecs and bitrate for a media file.
+
+    Repeated clips and timeline segments commonly reference the same source.
+    Cache successful filesystem identities to avoid launching ffprobe once per
+    clip. Any size/mtime change automatically causes a fresh probe. Missing
+    paths stay uncached so a file appearing later is detected immediately.
+    """
+    file_path = Path(path).expanduser()
+    binary = ffprobe_binary()
+    try:
+        stat = file_path.stat()
+        resolved = str(file_path.resolve())
+    except OSError:
+        return _probe_binary(binary, str(file_path))
+    # Return a copy so callers cannot mutate the shared cached dictionary.
+    return dict(_probe_cached(binary, resolved, stat.st_mtime_ns, stat.st_size))
 
 
 def _parse_ratio(value: str) -> float:

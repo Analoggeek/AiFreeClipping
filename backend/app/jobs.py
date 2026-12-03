@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
+from concurrent.futures import Future
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 from .db import db, dumps, now, uid
@@ -45,9 +47,63 @@ def _user_facing_error(kind: str, error: Exception, payload: Any) -> str:
 
 
 class JobManager:
-    def __init__(self) -> None:
-        self._subscribers: dict[str, set[asyncio.Queue]] = {}
-        self._tasks: dict[str, asyncio.Task] = {}
+    def __init__(self, *, dedicated_loop: bool = False) -> None:
+        # Subscribers live on API request loops; work may live on our persistent
+        # job loop. Remember each subscriber's loop so notifications never touch
+        # an asyncio.Queue from the wrong thread.
+        self._subscribers: dict[str, dict[asyncio.Queue, asyncio.AbstractEventLoop]] = {}
+        self._subscriber_lock = threading.RLock()
+        self._tasks: dict[str, asyncio.Task | Future] = {}
+        self._dedicated_loop = dedicated_loop
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._loop_thread: threading.Thread | None = None
+        self._loop_lock = threading.RLock()
+
+    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        """Start one persistent loop for jobs, independent of HTTP request lifetimes."""
+        with self._loop_lock:
+            if self._loop and self._loop.is_running():
+                return self._loop
+            loop = asyncio.new_event_loop()
+            ready = threading.Event()
+
+            def run_loop() -> None:
+                asyncio.set_event_loop(loop)
+                loop.call_soon(ready.set)
+                loop.run_forever()
+
+            thread = threading.Thread(target=run_loop, name="aifreeclip-jobs", daemon=True)
+            self._loop, self._loop_thread = loop, thread
+            thread.start()
+            if not ready.wait(timeout=5):
+                raise RuntimeError("The background job loop did not start.")
+            return loop
+
+    async def _cancel_all_and_wait(self) -> None:
+        current = asyncio.current_task()
+        pending = [task for task in asyncio.all_tasks() if task is not current and not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    def shutdown(self, timeout: float = 10) -> None:
+        """Cancel work cleanly before stopping the dedicated loop at engine shutdown."""
+        with self._loop_lock:
+            loop, thread = self._loop, self._loop_thread
+            if not loop:
+                return
+            if loop.is_running():
+                stopping = asyncio.run_coroutine_threadsafe(self._cancel_all_and_wait(), loop)
+                try:
+                    stopping.result(timeout=timeout)
+                except Exception:
+                    logger.warning("Background job shutdown did not finish cleanly", exc_info=True)
+                finally:
+                    loop.call_soon_threadsafe(loop.stop)
+            if thread and thread is not threading.current_thread():
+                thread.join(timeout=timeout)
+            self._loop, self._loop_thread = None, None
 
     def create(self, kind: str, payload: dict[str, Any] | None = None) -> str:
         job_id = uid("job_")
@@ -67,6 +123,36 @@ class JobManager:
             },
         )
         return job_id
+
+    def _notify_subscribers(self, job_id: str, event: dict[str, Any]) -> None:
+        with self._subscriber_lock:
+            subscribers = list(self._subscribers.get(job_id, {}).items())
+        try:
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+        for queue, loop in subscribers:
+            def publish(target=queue) -> None:
+                try:
+                    target.put_nowait(event)
+                except asyncio.QueueFull:
+                    if event.get("status") in ("done", "error", "cancelled"):
+                        # Progress may be coalesced, but a terminal event must
+                        # not be lost behind a full progress queue.
+                        try:
+                            target.get_nowait()
+                            target.put_nowait(event)
+                        except (asyncio.QueueEmpty, asyncio.QueueFull):
+                            pass
+
+            try:
+                if current_loop is loop:
+                    publish()
+                elif loop.is_running():
+                    loop.call_soon_threadsafe(publish)
+            except RuntimeError:
+                # The subscriber's request loop closed during a notification.
+                pass
 
     def update(
         self,
@@ -91,11 +177,7 @@ class JobManager:
             values["error"] = str(error)
         db.update("jobs", "id", job_id, values)
         event = {"job": self.get(job_id), "progress": progress, "message": message, "status": status}
-        for queue in list(self._subscribers.get(job_id, set())):
-            try:
-                queue.put_nowait(event)
-            except asyncio.QueueFull:
-                pass
+        self._notify_subscribers(job_id, event)
 
     def get(self, job_id: str) -> dict[str, Any] | None:
         row = db.loads(db.one("SELECT * FROM jobs WHERE id=?", (job_id,)), "payload", "result")
@@ -113,9 +195,12 @@ class JobManager:
             return False
         task = self._tasks.get(job_id)
         if task and not task.done():
-            # The HTTP handler can be called from a worker thread; wake the task's
-            # loop safely instead of invoking Task.cancel() cross-thread.
-            task.get_loop().call_soon_threadsafe(task.cancel)
+            if isinstance(task, Future):
+                # run_coroutine_threadsafe propagates cancellation to the job's
+                # coroutine on the dedicated loop, even from an API worker thread.
+                task.cancel()
+            else:
+                task.get_loop().call_soon_threadsafe(task.cancel)
         # Set the terminal state immediately, including the race where a task is
         # cancelled before its wrapper gets its first event-loop turn.
         self.update(job_id, status="cancelled", message="Cancelled by user")
@@ -123,11 +208,17 @@ class JobManager:
 
     def subscribe(self, job_id: str) -> asyncio.Queue:
         queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-        self._subscribers.setdefault(job_id, set()).add(queue)
+        with self._subscriber_lock:
+            self._subscribers.setdefault(job_id, {})[queue] = asyncio.get_running_loop()
         return queue
 
     def unsubscribe(self, job_id: str, queue: asyncio.Queue) -> None:
-        self._subscribers.get(job_id, set()).discard(queue)
+        with self._subscriber_lock:
+            subscribers = self._subscribers.get(job_id)
+            if subscribers is not None:
+                subscribers.pop(queue, None)
+                if not subscribers:
+                    self._subscribers.pop(job_id, None)
 
     async def stream(self, job_id: str, heartbeat: float = 5.0) -> AsyncIterator[str]:
         queue = self.subscribe(job_id)
@@ -135,6 +226,8 @@ class JobManager:
             job = self.get(job_id)
             if job:
                 yield f"data: {json.dumps({'job': job})}\n\n"
+                if job.get("status") in ("done", "error", "cancelled"):
+                    return
             while True:
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=heartbeat)
@@ -162,10 +255,15 @@ class JobManager:
                 message = _user_facing_error(kind, exc, payload)
                 self.update(job_id, status="error", message=message, error=message)
 
-        task = asyncio.create_task(wrapper(), name=f"job-{job_id}")
+        if self._dedicated_loop:
+            task = asyncio.run_coroutine_threadsafe(wrapper(), self._ensure_loop())
+        else:
+            # Lightweight custom managers can still run on their caller's loop;
+            # the application-wide manager below uses the persistent loop.
+            task = asyncio.create_task(wrapper(), name=f"job-{job_id}")
         self._tasks[job_id] = task
         task.add_done_callback(lambda _task, key=job_id: self._tasks.pop(key, None))
         return job_id
 
 
-jobs = JobManager()
+jobs = JobManager(dedicated_loop=True)

@@ -1,5 +1,14 @@
 # Roadmap
 
+## Shipped in v6.1.0
+
+- Accelerate long-video clip scoring with binary-search crop windows and final-selection-only transcript/tracking enrichment
+- Move background jobs to a persistent dedicated loop with thread-safe cancellation, SSE delivery and clean shutdown; offload heavy scoring, hardware, media-registration and TTS work
+- Cache media probes and static hardware/tool detection, bound job-history polling, and make health/job polling recover from temporary engine failures
+- Associate concurrent downloads with the correct files, deduplicate existing media, coalesce progress updates and interrupt cancelled yt-dlp workers
+- Preserve successful batch exports with per-clip warnings, reduce avoidable React editor renders, enforce verified TLS and patch audited npm dependencies
+- Require backend/timeline regression tests in installer releases; verified with 174 backend tests, 4 timeline tests and a real HTTP import/render/download smoke test
+
 ## Shipped in v6.0.8
 
 - Add a saved 50% / 80% / 90% CPU work-budget selector for Auto Edit, batch clip rendering, individual renders and timeline exports

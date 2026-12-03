@@ -441,7 +441,7 @@ def recommended_models(hardware: dict[str, Any] | None = None) -> dict[str, str]
 async def status() -> list[dict[str, Any]]:
     installed_llm = {item["name"] for item in await tags()}
     persisted = _installed_ids()
-    recommendations = recommended_models(hardware_info())
+    recommendations = recommended_models(await asyncio.to_thread(hardware_info))
     checkpoint_dir = _comfy_checkpoints_dir()
     configured_checkpoint = db.get_setting("comfy_checkpoint", "sd_xl_base_1.0.safetensors")
     configured_path = Path(db.get_setting("comfy_checkpoint_path", "")).expanduser()
@@ -625,7 +625,7 @@ async def install_recommended(progress: Callable[[float, str], None]) -> dict[st
 
 async def auto_setup(progress: Callable[[float, str], None]) -> dict[str, Any]:
     """Install only the hardware-matched offline models, skipping ready weights."""
-    hardware = hardware_info()
+    hardware = await asyncio.to_thread(hardware_info)
     profile = recommended_models(hardware)
     current = await status()
     target = [

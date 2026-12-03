@@ -35,7 +35,9 @@ function Invoke-Checked([string]$Command) {
 
 Invoke-Checked 'npm run typecheck'
 if (Test-Path '.venv\Scripts\python.exe') { $Python = '.venv\Scripts\python.exe' } else { $Python = 'python' }
-& $Python -m pytest backend/tests -q
+& $Python -m pytest -q
+if ($LASTEXITCODE -ne 0) { throw 'Backend regression tests failed' }
+Invoke-Checked 'npm run test:timeline'
 Invoke-Checked "$Python scripts/generate-icons.py"
 Invoke-Checked 'npm run build'
 if ($All) {

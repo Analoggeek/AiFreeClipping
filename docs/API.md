@@ -8,7 +8,7 @@ Long-running work is asynchronous. Endpoints return `{ "job_id": "job_…" }`; p
 |---|---|---|
 | GET | `/api/health` | App version, token-file path and data-home path |
 | GET | `/api/system/capabilities`, `/api/system/hardware` | Runtime availability and hardware snapshot |
-| GET | `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/events` | Job list, details and live progress |
+| GET | `/api/jobs?limit=100`, `/api/jobs/{id}`, `/api/jobs/{id}/events` | Recent job list (default 100, maximum 1,000), details and live progress |
 | POST | `/api/jobs/{id}/cancel` | Cancel a running job |
 | POST | `/api/downloads/inspect` | Resolve URL metadata without downloading |
 | POST | `/api/downloads` | Download a single video or playlist (`url`, `mode`, `quality`, `folder`, `playlist_items`, `cookies_file`) |
@@ -21,12 +21,11 @@ Long-running work is asynchronous. Endpoints return `{ "job_id": "job_…" }`; p
 | POST | `/api/analysis/vision` | Run a vision/activity analysis (job) |
 | GET | `/api/analysis/{media_id}/vision` | Read cached vision/activity analysis |
 | POST | `/api/clips/propose` | Start discovery (job); the completed job returns persisted cut points with clip IDs, status and any requested-versus-found warnings |
-| POST | `/api/exports/batch` | Render selected discovered cut points into downloadable MP4 files (job result includes output paths) |
+| POST | `/api/exports/batch` | Render selected clips; result includes successful outputs, count/total and non-fatal per-clip warnings |
 | GET/PATCH/DELETE | `/api/clips`, `/api/clips/{id}` | List clips, edit title/timing or delete a clip |
 | POST | `/api/clips/apply-effects` | Apply export settings to selected clips |
 | POST | `/api/clips/{id}/render` | Render one clip (job) |
 | POST | `/api/auto-edit` | Render and create editable video/sticker/audio tracks (job) |
-| POST | `/api/exports/batch` | Render selected clips in one job |
 | GET/POST | `/api/projects` | List or create timeline projects |
 | GET/PUT | `/api/projects/{id}` | Load or save a timeline project |
 | POST | `/api/projects/{id}/export` | Render a project timeline (job) |

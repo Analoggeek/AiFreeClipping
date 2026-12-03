@@ -669,9 +669,11 @@ export default function Clipper({ notify, openEditor, openExport, mediaSelection
                 if (job.status === 'done') {
                   const outputs = Array.isArray(job.result?.outputs) ? job.result.outputs : [];
                   void refreshRenderedCandidates();
-                  notify(outputs.length
+                  const warnings = Array.isArray(job.result?.warnings) ? job.result.warnings as string[] : [];
+                  const warningSummary = warnings.length ? ` ${warnings.length} warning(s): ${warnings[0]}` : '';
+                  notify((outputs.length
                     ? `${outputs.length} MP4 clip(s) rendered — Download MP4 buttons are ready above.`
-                    : 'Render finished, but no MP4 files were produced. Check that the source video is still available.');
+                    : 'Render finished, but no MP4 files were produced. Check that the source video is still available.') + warningSummary);
                 }
                 if (job.status === 'error') {
                   void refreshRenderedCandidates();

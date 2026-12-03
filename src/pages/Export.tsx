@@ -23,7 +23,9 @@ export default function ExportPage({ notify, openEditor, clipSelection, setClipS
     return pollJob(batchJob, (job) => {
       if (job.status === 'done') {
         refresh();
-        notify(batchLabel === 'Batch export' ? 'Selected clips exported at high quality.' : 'Rendered MP4 is ready to download.');
+        const warnings = Array.isArray(job.result?.warnings) ? job.result.warnings as string[] : [];
+        const summary = batchLabel === 'Batch export' ? 'Selected clips exported at high quality.' : 'Rendered MP4 is ready to download.';
+        notify(`${summary}${warnings.length ? ` ${warnings.length} item(s) were skipped: ${warnings[0]}` : ''}`);
       }
       if (job.status === 'error') notify(job.error || job.message);
       if (job.status === 'cancelled') notify(`${batchLabel} cancelled.`);

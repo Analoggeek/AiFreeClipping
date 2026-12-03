@@ -2,8 +2,8 @@
 
 Bundled Pythons sometimes ship without a CA bundle, which surfaces as
 ``SSL: CERTIFICATE_VERIFY_FAILED`` while downloading model weights. Prefer
-the ``certifi`` bundle when present; fall back to the system store and, only
-as a last resort, to an unverified context so the download can still finish.
+the ``certifi`` bundle when present and then the system trust store. Never
+silently disable certificate verification for model or media downloads.
 """
 from __future__ import annotations
 
@@ -34,8 +34,11 @@ def ssl_context() -> ssl.SSLContext:
     except Exception:
         try:
             return ssl.create_default_context()
-        except Exception:
-            return ssl._create_unverified_context()
+        except Exception as exc:
+            raise RuntimeError(
+                "No trusted CA certificate store is available. Install certifi or repair the system certificates; "
+                "AI Clipper Pro will not download models or media over an unverified connection."
+            ) from exc
 
 
 def urlopen(target: urllib.request.Request | str, timeout: float = 60, **kwargs: Any):
