@@ -43,6 +43,7 @@ def test_region_crop_is_in_the_render_filter_and_mp4_is_portable():
     assert args[args.index("-tag:v") + 1] == "avc1"
     assert args[args.index("-color_primaries") + 1] == "bt709"
     assert args[args.index("-color_trc") + 1] == "bt709"
+    assert "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709" in joined
 
 
 def test_legacy_neutral_contrast_values_are_corrected_for_ffmpeg_eq():

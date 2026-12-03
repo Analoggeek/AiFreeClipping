@@ -83,7 +83,7 @@ def test_transcription_streams_audio_position_and_reports_decoder_details(monkey
     assert events[-1][0] == 90
     assert "Transcript ready" in events[-1][1]
     assert result["beam_size"] == 3
-    assert result["device"] in {"cpu", "cuda"}
+    assert result["device"] in {"cpu", "cuda", "mps"}
     assert result["transcription_seconds"] >= 0
 
 

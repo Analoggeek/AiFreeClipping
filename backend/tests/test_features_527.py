@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import sys
 import tarfile
 from pathlib import Path
@@ -279,7 +280,7 @@ def test_ollama_binary_is_reused_from_a_custom_models_folder(tmp_path):
     previous_folder = _save_setting("models_folder")
     previous_binary = _save_setting("ollama_binary")
     root = tmp_path / "custom-models"
-    executable = root / "ollama" / "ollama"
+    executable = root / "ollama" / ("ollama.exe" if os.name == "nt" else "ollama")
     executable.parent.mkdir(parents=True)
     executable.write_bytes(b"runtime")
     db.set_setting("models_folder", str(root))

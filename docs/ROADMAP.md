@@ -7,6 +7,7 @@
 - Cache media probes and static hardware/tool detection, bound job-history polling, and make health/job polling recover from temporary engine failures
 - Associate concurrent downloads with the correct files, deduplicate existing media, coalesce progress updates and interrupt cancelled yt-dlp workers
 - Preserve successful batch exports with per-clip warnings, reduce avoidable React editor renders, enforce verified TLS and patch audited npm dependencies
+- Propagate explicit Rec.709 frame metadata through hardware/software render paths and recognize MPS Whisper and platform-correct Ollama runtime executables
 - Require backend/timeline regression tests in installer releases; verified with 174 backend tests, 4 timeline tests and a real HTTP import/render/download smoke test
 
 ## Shipped in v6.0.8

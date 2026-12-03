@@ -20,7 +20,8 @@
 - Bound job-history responses to 100 recent jobs by default (up to 1,000 on request), memoize active React pages/navigation callbacks, and recover health/job polling after temporary engine failures.
 - Match downloaded files by entry ID and before/after stats, deduplicate existing library paths, coalesce high-frequency progress updates and interrupt cancelled yt-dlp downloads inside their worker progress hook.
 - Isolate batch-export failures per clip and return successful outputs with `count`, `total` and actionable warnings instead of discarding the entire batch. Clipper and Export surfaces display those warnings.
-- Never silently disable TLS certificate verification, update vulnerable transitive npm packages, and make backend/timeline tests mandatory in installer release workflows.
+- Preserve explicit Rec.709 frame metadata through clip and timeline filter graphs so hardware encoders such as VideoToolbox retain the intended color tags. Recognize MPS-capable Whisper correctly and keep Ollama runtime executable selection consistent with the target OS.
+- Never silently disable TLS certificate verification, update vulnerable transitive npm packages, and make backend/timeline tests mandatory in installer release workflows, with concise failure diagnostics surfaced in GitHub checks.
 - Verified with **174 backend tests**, **4 timeline tests**, a production UI build, zero known npm vulnerabilities and a real Uvicorn HTTP smoke covering authentication, media import, FFmpeg rendering, job polling, terminal SSE and file download. See `docs/PERFORMANCE.md` for details and hardware-validation caveats.
 
 ## v6.0.8 — adjustable CPU performance targets
