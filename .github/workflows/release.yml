@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 6.0.8)'
+        description: 'Release version (e.g. 6.1.0)'
         required: true
-        default: '6.0.8'
+        default: '6.1.0'
       only_platform:
         description: 'Build only one platform (leave all for the full matrix)'
         required: false
@@ -86,6 +86,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r backend/requirements.txt
+
+      - name: Run backend and timeline regression tests
+        shell: bash
+        run: |
+          npm test
+          npm run test:timeline
 
       - name: Generate platform icons
         run: python scripts/generate-icons.py

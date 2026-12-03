@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clapperboard, CloudDownload, Download, FolderOpen, LayoutDashboard, Library,
   ListVideo, LoaderCircle, Moon, MonitorPlay, Package, PlugZap, Settings, Sparkles, Sun, WifiOff,
@@ -36,7 +36,7 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [online, setOnline] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('aifreeclip.theme') === 'light' ? 'light' : 'dark');
-  const [version, setVersion] = useState('6.0.8');
+  const [version, setVersion] = useState('6.1.0');
   const [mediaSelection, setMediaSelection] = useState<string[]>([]);
   const [clipSelection, setClipSelection] = useState<string[]>([]);
   const [folder, setFolder] = useState('');
@@ -52,15 +52,26 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    api.health().then((result) => { setOnline(true); setVersion(result.version); }).catch(() => setOnline(false));
+    const checkHealth = () => {
+      void api.health()
+        .then((result) => { setOnline(true); setVersion(result.version); })
+        .catch(() => setOnline(false));
+    };
+    checkHealth();
     api.folders().then((result) => setFolder(result.folders.exports)).catch(() => undefined);
     if (window.desktop?.appInfo) {
       void window.desktop.appInfo().then((info) => { if (info?.version) setVersion(info.version); }).catch(() => undefined);
     }
     const loadHardware = () => { void api.hardware().then(setHardware).catch(() => undefined); };
     loadHardware();
-    const timer = window.setInterval(loadHardware, 4000);
-    return () => window.clearInterval(timer);
+    const hardwareTimer = window.setInterval(loadHardware, 4000);
+    // Recover automatically when an engine restart or slow first launch made
+    // the initial health request fail; previously this required a full reload.
+    const healthTimer = window.setInterval(checkHealth, 8000);
+    return () => {
+      window.clearInterval(hardwareTimer);
+      window.clearInterval(healthTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -76,32 +87,33 @@ export default function App() {
     }).catch(() => undefined);
   }, [online, notify]);
 
-  const openClipper = (ids: string[]) => {
+  const openClipper = useCallback((ids: string[]) => {
     setMediaSelection(ids);
     setPage('clipper');
-  };
-  const openEditor = (clipId?: string) => {
+  }, []);
+  const openEditor = useCallback((clipId?: string) => {
     if (clipId) setClipSelection([clipId]);
     setPage('editor');
-  };
-  const openExport = (ids: string[]) => {
+  }, []);
+  const openExport = useCallback((ids: string[]) => {
     setClipSelection(ids);
     setPage('export');
-  };
-  const common = { notify, openClipper, openEditor, openExport };
+  }, []);
+  const common = useMemo(() => ({ notify, openClipper, openEditor, openExport }), [notify, openClipper, openEditor, openExport]);
   const activeJobs = jobs.filter((job) => job.status === 'running' || job.status === 'queued').length;
 
-  let content: React.ReactNode;
-  switch (page) {
-    case 'downloads': content = <Downloads {...common} />; break;
-    case 'playlists': content = <Playlists {...common} />; break;
-    case 'clipper': content = <Clipper {...common} mediaSelection={mediaSelection} setMediaSelection={setMediaSelection} />; break;
-    case 'editor': content = <Editor {...common} clipSelection={clipSelection} setMediaSelection={setMediaSelection} />; break;
-    case 'export': content = <ExportPage {...common} clipSelection={clipSelection} setClipSelection={setClipSelection} />; break;
-    case 'models': content = <ModelsPage notify={notify} />; break;
-    case 'settings': content = <SettingsPage notify={notify} />; break;
-    default: content = <Overview onNavigate={setPage} openClipper={openClipper} />;
-  }
+  const content = useMemo<React.ReactNode>(() => {
+    switch (page) {
+      case 'downloads': return <Downloads {...common} />;
+      case 'playlists': return <Playlists {...common} />;
+      case 'clipper': return <Clipper {...common} mediaSelection={mediaSelection} setMediaSelection={setMediaSelection} />;
+      case 'editor': return <Editor {...common} clipSelection={clipSelection} setMediaSelection={setMediaSelection} />;
+      case 'export': return <ExportPage {...common} clipSelection={clipSelection} setClipSelection={setClipSelection} />;
+      case 'models': return <ModelsPage notify={notify} />;
+      case 'settings': return <SettingsPage notify={notify} />;
+      default: return <Overview onNavigate={setPage} openClipper={openClipper} />;
+    }
+  }, [page, common, mediaSelection, clipSelection, notify, openClipper]);
 
   return (
     <div className="shell">

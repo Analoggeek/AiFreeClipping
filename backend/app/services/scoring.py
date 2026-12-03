@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+from bisect import bisect_left, bisect_right
 from typing import Any, Callable
 
 from pydantic import BaseModel, Field
@@ -65,21 +66,27 @@ def _crop_path_window(vision: dict[str, Any] | None, start: float, end: float) -
         else:
             compact.append(point)
     points = compact
+    times = [point[0] for point in points]
 
     def at(t: float) -> float:
-        if t <= points[0][0]:
+        if t <= times[0]:
             return points[0][1]
-        if t >= points[-1][0]:
+        if t >= times[-1]:
             return points[-1][1]
-        for (t0, x0), (t1, x1) in zip(points, points[1:]):
-            if t0 <= t <= t1:
-                return x0 if t1 <= t0 else x0 + (x1 - x0) * (t - t0) / (t1 - t0)
-        return points[-1][1]
+        right = bisect_right(times, t)
+        left = right - 1
+        t0, x0 = points[left]
+        t1, x1 = points[right]
+        return x0 if t1 <= t0 else x0 + (x1 - x0) * (t - t0) / (t1 - t0)
 
+    # Binary-search the two boundaries instead of rescanning a multi-hour
+    # tracking path for every candidate window.
+    first_inside = bisect_right(times, start)
+    after_last_inside = bisect_left(times, end)
     window = [[round(start, 6), round(at(start), 6)]]
     window.extend(
         [round(t, 6), round(x, 6)]
-        for t, x in points if start < t < end
+        for t, x in points[first_inside:after_last_inside]
     )
     window.append([round(end, 6), round(at(end), 6)])
     return window
@@ -291,6 +298,24 @@ def make_title(text: str, fallback: str = "Video moment") -> str:
     return title[:100].rstrip()
 
 
+def _transcript_window(segments: Any, start: float, end: float) -> str:
+    """Collect source context only for a clip that was actually selected."""
+    if not isinstance(segments, list):
+        return ""
+    texts: list[str] = []
+    for segment in segments:
+        if not isinstance(segment, dict):
+            continue
+        try:
+            segment_start = float(segment.get("start", 0) or 0)
+            segment_end = float(segment.get("end", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if segment_start <= end and segment_end >= start:
+            texts.append(str(segment.get("text") or ""))
+    return " ".join(texts).strip()
+
+
 
 def _composition_ratio(layout: str | None, value: float | None) -> float:
     defaults = {
@@ -356,7 +381,6 @@ def propose(
             30.0,
         })
         pool: list[Candidate] = []
-        transcript_segments = transcript.get("segments", []) if isinstance(transcript, dict) else []
         for length in lengths:
             if length < minimum or length > maximum or length > duration:
                 continue
@@ -375,36 +399,24 @@ def propose(
                     continue
                 begin = start_idx * step
                 stop = min(duration, end_idx * step)
-                transcript_text = " ".join(
-                    str(segment.get("text") or "")
-                    for segment in transcript_segments if isinstance(segment, dict)
-                    and float(segment.get("start", 0) or 0) <= stop
-                    and float(segment.get("end", 0) or 0) >= begin
-                ).strip()
-                title = make_title(transcript_text, str(media.get("title") or ""))
                 display_reasons = list(reasons)
                 if focus_boxes:
                     display_reasons.append("focused on your player/gameplay regions")
-                crop_path = (
-                    _crop_path_window(vision_data, begin, stop)
-                    if platform != "landscape" and not focus_boxes else []
-                )
-                if crop_path:
-                    display_reasons.append("portrait framing follows a tracked subject")
+                # Ranking only needs timing, score and composition. Building
+                # transcript titles and slicing tracking paths for every
+                # overlapping candidate made long sources unnecessarily costly.
                 pool.append(Candidate(
                     media_id=media_id,
                     start=round(begin, 2),
                     end=round(stop, 2),
                     score=score,
                     reasons=display_reasons,
-                    title=title,
-                    transcript=transcript_text[:600],
+                    title=str(media.get("title") or ""),
                     region=(focus_regions or {}).get(media_id) or (focus_boxes[0] if focus_boxes else None),
                     regions=focus_boxes,
                     region_layout=layout_name,
                     split_ratio=split_ratio,
                     outline_style=outline_style,
-                    crop_path=crop_path,
                 ))
 
         # Choose a mix of durations and scores, while keeping every proposed cut
@@ -424,7 +436,23 @@ def propose(
         selected.extend(source_picks)
 
     selected.sort(key=lambda item: (-item.score, item.media_id, item.start))
-    return selected[:target_count]
+    selected = selected[:target_count]
+    media_by_id = {str(media["id"]): media for media in media_rows}
+    for candidate in selected:
+        media = media_by_id[candidate.media_id]
+        transcript = transcripts.get(candidate.media_id) or {}
+        transcript_text = _transcript_window(
+            transcript.get("segments"), candidate.start, candidate.end,
+        )
+        candidate.title = make_title(transcript_text, str(media.get("title") or ""))
+        candidate.transcript = transcript_text[:600]
+        if platform != "landscape" and not candidate.regions:
+            candidate.crop_path = _crop_path_window(
+                visions.get(candidate.media_id) or {}, candidate.start, candidate.end,
+            )
+            if candidate.crop_path:
+                candidate.reasons.append("portrait framing follows a tracked subject")
+    return selected
 
 
 async def refine_with_llm(

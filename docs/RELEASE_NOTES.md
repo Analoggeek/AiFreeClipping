@@ -1,5 +1,28 @@
 # Release notes
 
+## v6.1.0 — faster discovery and resilient background jobs
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.1.0-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.1.0-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/manifest.json)
+
+### Changes
+
+- Accelerate clip discovery by binary-searching tracked-crop boundaries and constructing transcript excerpts, titles and crop slices only for final selections. In a targeted two-hour synthetic benchmark, scoring dropped from **287.536 seconds to 1.017 seconds** with identical selected outputs; real discovery still includes transcription, vision and hardware-dependent processing.
+- Run application jobs on a persistent dedicated loop so they no longer depend on an HTTP request loop. Cancellation and SSE notifications are thread-safe, terminal event streams close correctly, and engine shutdown cancels pending work cleanly.
+- Keep the API responsive by offloading scoring, feature construction, Piper synthesis, hardware snapshots and media registration. Cache bounded stat-keyed media probes and static hardware/tool detection, and remove the blocking CPU-sampling delay from hardware polling.
+- Bound job-history responses to 100 recent jobs by default (up to 1,000 on request), memoize active React pages/navigation callbacks, and recover health/job polling after temporary engine failures.
+- Match downloaded files by entry ID and before/after stats, deduplicate existing library paths, coalesce high-frequency progress updates and interrupt cancelled yt-dlp downloads inside their worker progress hook.
+- Isolate batch-export failures per clip and return successful outputs with `count`, `total` and actionable warnings instead of discarding the entire batch. Clipper and Export surfaces display those warnings.
+- Never silently disable TLS certificate verification, update vulnerable transitive npm packages, and make backend/timeline tests mandatory in installer release workflows.
+- Verified with **174 backend tests**, **4 timeline tests**, a production UI build, zero known npm vulnerabilities and a real Uvicorn HTTP smoke covering authentication, media import, FFmpeg rendering, job polling, terminal SSE and file download. See `docs/PERFORMANCE.md` for details and hardware-validation caveats.
+
 ## v6.0.8 — adjustable CPU performance targets
 
 ### Downloads

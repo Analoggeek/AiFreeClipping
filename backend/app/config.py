@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -114,10 +115,11 @@ def capabilities() -> dict[str, Any]:
             result[key] = True
         except Exception:
             result[key] = False
-    result["gpu"] = _gpu_info()
+    result["gpu"] = _cached_gpu_info()
     return result
 
 
+@lru_cache(maxsize=16)
 def _tool_version(binary: str, flag: str) -> str | None:
     try:
         out = subprocess.run([binary, flag], capture_output=True, text=True, timeout=5)
@@ -182,6 +184,17 @@ def _gpu_info() -> dict[str, Any]:
     return info
 
 
+@lru_cache(maxsize=1)
+def _cached_gpu_info() -> dict[str, Any]:
+    """Probe display hardware once per engine launch, not on every HUD poll.
+
+    GPU drivers and VRAM capacity do not change during normal app use. Keeping
+    the uncached ``_gpu_info`` helper available still allows diagnostics/tests
+    to force a fresh probe when needed.
+    """
+    return _gpu_info()
+
+
 _usage_cache: dict[str, Any] = {"at": 0.0, "value": 0.0}
 
 
@@ -210,7 +223,7 @@ def hardware_info() -> dict[str, Any]:
     info: dict[str, Any] = {
         "cpu_count": os.cpu_count() or 4,
         "platform": platform.system(),
-        "gpu": _gpu_info(),
+        "gpu": _cached_gpu_info(),
         "workers": max(1, min(8, int(env("RENDER_WORKERS") or min(4, os.cpu_count() or 4)))),
         "encoder": env("AIFREECLIP_ENCODER", "auto"),
     }
@@ -224,7 +237,9 @@ def hardware_info() -> dict[str, Any]:
 
         memory = psutil.virtual_memory()
         info.update({
-            "cpu_percent": round(float(psutil.cpu_percent(interval=0.15)), 1),
+            # Non-blocking sampled usage: a 150 ms sleep on every HUD request
+            # needlessly occupies a FastAPI worker and slows the whole API.
+            "cpu_percent": round(float(psutil.cpu_percent(interval=None)), 1),
             "ram_percent": round(float(memory.percent), 1),
             "ram_used_gb": round(memory.used / (1024 ** 3), 2),
             "ram_total_gb": round(memory.total / (1024 ** 3), 2),

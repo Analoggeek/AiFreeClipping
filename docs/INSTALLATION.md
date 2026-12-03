@@ -1,17 +1,19 @@
 # Installation & offline setup
 
-## v6.0.8 installers
+## v6.1.0 installers
 
-The published [AI Clipper Pro v6.0.8 release](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.0.8) includes direct downloads for every supported target:
+The published [AI Clipper Pro v6.1.0 release](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.1.0) includes direct downloads for every supported target:
 
-- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Windows-x64.exe)
-- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Windows-arm64.exe)
-- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-x64.zip)
-- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-macOS-arm64.zip)
-- **Linux x64:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Linux-x86_64.AppImage) · [Debian/Ubuntu DEB](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/AI-Clipper-Pro-6.0.8-Linux-amd64.deb)
-- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.0.8/manifest.json)
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.zip)
+- **Linux x64:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-x86_64.AppImage) · [Debian/Ubuntu DEB](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/manifest.json)
 
-**v6.0.8 CPU performance target:** Choose 50%, 80% or 90% in Settings to set the app's CPU work budget for clip renders and exports. Higher targets may allow more parallel renders or FFmpeg threads; actual CPU use and completion speed are workload-dependent.
+**v6.1.0 performance & reliability:** This release accelerates long-video scoring, isolates background jobs from request-loop lifetimes, reduces repeated probing/hardware work, improves download cancellation and file association, and preserves successful outputs when individual batch renders fail. See [the performance audit](PERFORMANCE.md) for the measured benchmark and verification details.
+
+**Previous v6.0.8 CPU performance target:** Choose 50%, 80% or 90% in Settings to set the app's CPU work budget for clip renders and exports. Higher targets may allow more parallel renders or FFmpeg threads; actual CPU use and completion speed are workload-dependent.
 
 **Previous v6.0.7 hotfix:** Maximum quality follows yt-dlp's adaptive format selector. If the source still provides no compatible format, the app shows actionable retry and browser-cookie guidance; YouTube availability remains outside the app's control.
 

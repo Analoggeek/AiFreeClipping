@@ -1,6 +1,6 @@
 {
   "name": "ai-clipper-pro",
-  "version": "6.0.8",
+  "version": "6.1.0",
   "description": "Local-first AI video clipping, editing and exporting studio — made by analoggeek",
   "author": "analoggeek",
   "license": "MIT",
@@ -16,7 +16,7 @@
     "build": "tsc --noEmit && vite build && node scripts/copy-app-html.cjs",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test": "python3 -m pytest backend/tests -q",
+    "test": "node scripts/test-backend.cjs",
     "test:timeline": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/test-timeline-placement.mjs",
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
@@ -45,7 +45,9 @@
     },
     "@electron/universal": {
       "minimatch": "^11.0.1"
-    }
+    },
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.0.2"
   },
   "build": {
     "appId": "com.analoggeek.aifreeclipping",

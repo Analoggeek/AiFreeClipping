@@ -37,7 +37,7 @@ export const api = {
   health: () => request<{ ok: boolean; version: string }>('/api/health'),
   capabilities: () => request<{ ok: boolean } & Capabilities>('/api/system/capabilities'),
   hardware: () => request<{ ok: boolean } & HardwareInfo>('/api/system/hardware'),
-  jobs: () => request<{ jobs: Job[] }>('/api/jobs'),
+  jobs: (limit = 100) => request<{ jobs: Job[] }>(`/api/jobs?limit=${Math.max(1, Math.min(1000, Math.trunc(limit)))}`),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
   cancelJob: (id: string) => request<{ ok: boolean; cancelled: boolean }>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
   folders: () => request<{ folders: Record<string, string> }>('/api/folders'),
@@ -112,16 +112,24 @@ export function mediaUrl(path?: string | null): string {
 
 export function pollJob(id: string, onUpdate: (job: Job) => void, interval = 900): () => void {
   let active = true;
+  let failures = 0;
   const tick = async () => {
     if (!active) return;
+    let delay = interval;
     try {
       const job = await api.job(id);
+      failures = 0;
       onUpdate(job);
       if (['done', 'error', 'cancelled'].includes(job.status)) active = false;
     } catch {
-      active = false;
+      // A brief engine restart or busy worker must not silently orphan a
+      // long-running render. Back off transient failures, then give up after
+      // several attempts instead of spinning on an offline server forever.
+      failures += 1;
+      delay = Math.min(5000, interval * (failures + 1));
+      if (failures >= 5) active = false;
     }
-    if (active) window.setTimeout(tick, interval);
+    if (active) window.setTimeout(tick, delay);
   };
   void tick();
   return () => { active = false; };

@@ -1,6 +1,7 @@
 """Optional offline narration with Piper (CPU ONNX voices)."""
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from ..config import CACHE, env
@@ -9,6 +10,11 @@ DEFAULT_VOICE = "en_US-lessac-medium"
 
 
 async def synthesize(text: str, voice: str | None = None, out: Path | None = None) -> str:
+    """Run model loading, optional download and ONNX inference off the event loop."""
+    return await asyncio.to_thread(_synthesize_sync, text, voice, out)
+
+
+def _synthesize_sync(text: str, voice: str | None = None, out: Path | None = None) -> str:
     try:
         from piper import PiperVoice  # type: ignore
     except ImportError as exc:
