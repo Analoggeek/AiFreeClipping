@@ -680,7 +680,10 @@ def build_clip_args(
         current = "branded"
     # Explicitly normalize the encoded range/aspect and tell QuickTime the
     # filtered 8-bit MP4 is Rec.709 rather than relying on source metadata.
-    video_parts.append(f"[{current}]scale=in_range=auto:out_range=tv,setsar=1,format=yuv420p[vout]")
+    video_parts.append(
+        f"[{current}]scale=in_range=auto:out_range=tv,setsar=1,format=yuv420p,"
+        "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]"
+    )
 
     audio_inputs: list[str] = []
     tempo = f",{_atempo_filter(speed)}" if abs(speed - 1.0) > 0.01 else ""
@@ -1038,7 +1041,10 @@ async def render_timeline(
         "".join(audio_sources)
         + f"amix=inputs={len(audio_sources)}:duration=first:normalize=0,apad,atrim=0:{total:.3f}[aout]"
     )
-    filters.append(f"[{current}]scale=in_range=auto:out_range=tv,setsar=1,format=yuv420p[vout]")
+    filters.append(
+        f"[{current}]scale=in_range=auto:out_range=tv,setsar=1,format=yuv420p,"
+        "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]"
+    )
     args += [
         "-filter_complex_threads", str(_render_thread_count()),
         "-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]",

@@ -273,13 +273,14 @@ def _extract_zstd_tar(downloaded: Path, root: Path) -> None:
 
 def _ensure_ollama(progress: Callable[[float, str], None]) -> None:
     """Download and start the local Ollama runtime with no user action required."""
+    system = platform.system()
     if _ollama_alive():
         return
     binary = _ollama_binary()
     if not binary:
         root = _models_root() / "ollama"
         root.mkdir(parents=True, exist_ok=True)
-        url, archive_name = _ollama_archive()
+        url, archive_name = _ollama_archive(system=system)
         downloaded = root / archive_name
         progress(8, "Downloading the local Ollama runtime…")
         _download(url, downloaded, lambda pct, msg: progress(8 + pct * 0.5, msg), "Ollama runtime")
@@ -295,18 +296,18 @@ def _ensure_ollama(progress: Callable[[float, str], None]) -> None:
                     _safe_extract(archive, root, archive.getmembers())
         finally:
             downloaded.unlink(missing_ok=True)
-        candidates = sorted(root.rglob("ollama.exe" if os.name == "nt" else "ollama"))
+        candidates = sorted(root.rglob("ollama.exe" if system == "Windows" else "ollama"))
         binary = next((item for item in candidates if item.is_file()), None)
         if binary is None:
             raise RuntimeError("The Ollama runtime downloaded but its executable was not found.")
         db.set_setting("ollama_binary", str(binary))
-    if os.name != "nt":
+    if system != "Windows":
         try:
             binary.chmod(0o755)
         except OSError:
             pass
         # Downloaded binaries carry quarantine metadata on macOS.
-        if platform.system() == "Darwin":
+        if system == "Darwin":
             subprocess.run(["xattr", "-c", str(binary)], capture_output=True, check=False)
     if not _ollama_alive():
         progress(72, "Starting the local Ollama service…")
