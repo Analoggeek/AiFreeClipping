@@ -15,7 +15,7 @@
   <div class="scanline"></div>
 
   <header class="site-header" id="site-header">
-    <a class="brand" href="#top"><img src="assets/logo.svg" alt="AI Clipper Pro" /><span>AI Clipper <b>Pro</b></span></a>
+    <a class="brand" href="#top"><img src="assets/logo-mark.png" alt="AI Clipper Pro" /><span>AI Clipper <b>Pro</b></span></a>
     <nav id="nav">
       <a href="#features">Features</a>
       <a href="#screens">Screens</a>
@@ -34,7 +34,7 @@
     <section class="hero">
       <div class="hero-grid" aria-hidden="true"></div>
       <div class="hero-copy reveal">
-        <div class="eyebrow"><i></i> LOCAL-FIRST CREATOR STUDIO · V6.1.0 RELEASED</div>
+        <div class="eyebrow"><i></i> LOCAL-FIRST CREATOR STUDIO · V6.2.0 RELEASED</div>
         <h1>Clip faster.<br /><span>Create louder.</span></h1>
         <p>Paste a video or playlist. Local AI finds the moments, cuts them and helps you refine and export MP4 clips — privately, on your hardware. No footage uploads. No subscriptions.</p>
         <div class="hero-actions">
@@ -52,7 +52,7 @@
         <div class="halo halo-1"></div><div class="halo halo-2"></div>
         <div class="hero-logo-wrap"><img src="assets/logo-hero.jpg" alt="AI Clipper Pro 3D logo" /></div>
         <div class="float-chip chip-a"><i class="dot cyan"></i>Gemma 2 7B</div>
-        <div class="float-chip chip-b"><i class="dot violet"></i>Whisper</div>
+        <div class="float-chip chip-b"><i class="dot violet"></i>Resumable Whisper</div>
         <div class="float-chip chip-c"><i class="dot pink"></i>YOLOX + ByteTrack</div>
         <div class="float-chip chip-d"><i class="dot green"></i>1080p exports</div>
         <div class="made-badge">MADE BY <b>ANALOGGEEK</b></div>
@@ -76,7 +76,11 @@
         </article>
         <article class="bento-card reveal">
           <div class="bento-icon">◎</div><h3>Find the hook</h3>
-          <p>Whisper shows per-video audio progress and the active model/device. Choose Fast, Balanced or Accurate decoding; transcript hooks and meaningful speech or visual spikes shape scores, instead of filling flat windows.</p>
+          <p>Pause, stop or restart without losing completed transcript checkpoints. Fast greedy decoding skips word-alignment overhead; Balanced and Accurate modes retain word timing for quality-focused runs.</p>
+        </article>
+        <article class="bento-card reveal">
+          <div class="bento-icon">Ⅱ</div><h3>Resume real progress</h3>
+          <p>Pause and Resume are built into clipping and exports. Durable checkpoints survive restarts; verified completed clips are skipped, while partial MP4s never replace final files.</p>
         </article>
         <article class="bento-card reveal">
           <div class="bento-icon">✂</div><h3>Clip in bulk</h3>
@@ -154,19 +158,19 @@
     </section>
 
     <section class="section download-section" id="download">
-      <div class="section-head reveal"><span class="kicker">READY WHEN YOU ARE</span><h2>Pick your platform</h2><p id="version-line">AI Clipper Pro v6.1.0 is live — download the installer for your platform.</p></div>
+      <div class="section-head reveal"><span class="kicker">READY WHEN YOU ARE</span><h2>Pick your platform</h2><p id="version-line">AI Clipper Pro v6.2.0 is live — download the installer for your platform.</p></div>
       <div class="platform-grid">
-        <a class="platform-card reveal" data-file="Windows-x64.exe" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-x64.exe" target="_blank" rel="noopener"><span class="platform-icon">▣</span><strong>Windows x64</strong><small>10 / 11 · NSIS installer</small><b>Download .exe ↗</b></a>
-        <a class="platform-card reveal" data-file="Windows-arm64.exe" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-arm64.exe" target="_blank" rel="noopener"><span class="platform-icon">▣</span><strong>Windows ARM64</strong><small>11 · NSIS installer</small><b>Download .exe ↗</b></a>
-        <a class="platform-card reveal" data-file="macOS-x64.dmg" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.dmg" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>macOS Intel</strong><small>x64 · read-only DMG</small><b>Download .dmg ↗</b></a>
-        <a class="platform-card reveal" data-file="macOS-x64.zip" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.zip" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>macOS Intel ZIP</strong><small>x64 · alternate installer</small><b>Download .zip ↗</b></a>
-        <a class="platform-card reveal" data-file="macOS-arm64.dmg" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.dmg" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>Apple Silicon</strong><small>M1–M4 · read-only DMG</small><b>Download .dmg ↗</b></a>
-        <a class="platform-card reveal" data-file="macOS-arm64.zip" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.zip" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>Apple Silicon ZIP</strong><small>M1–M4 · alternate installer</small><b>Download .zip ↗</b></a>
-        <a class="platform-card reveal" data-file="Linux-x86_64.AppImage" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-x86_64.AppImage" target="_blank" rel="noopener"><span class="platform-icon">⬡</span><strong>Linux AppImage</strong><small>x86_64 · portable</small><b>Download .AppImage ↗</b></a>
-        <a class="platform-card reveal" data-file="Linux-amd64.deb" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-amd64.deb" target="_blank" rel="noopener"><span class="platform-icon">⬡</span><strong>Linux Debian</strong><small>Ubuntu / Debian · amd64</small><b>Download .deb ↗</b></a>
+        <a class="platform-card reveal" data-file="Windows-x64.exe" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Windows-x64.exe" target="_blank" rel="noopener"><span class="platform-icon">▣</span><strong>Windows x64</strong><small>10 / 11 · NSIS installer</small><b>Download .exe ↗</b></a>
+        <a class="platform-card reveal" data-file="Windows-arm64.exe" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Windows-arm64.exe" target="_blank" rel="noopener"><span class="platform-icon">▣</span><strong>Windows ARM64</strong><small>11 · NSIS installer</small><b>Download .exe ↗</b></a>
+        <a class="platform-card reveal" data-file="macOS-x64.dmg" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-x64.dmg" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>macOS Intel</strong><small>x64 · read-only DMG</small><b>Download .dmg ↗</b></a>
+        <a class="platform-card reveal" data-file="macOS-x64.zip" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-x64.zip" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>macOS Intel ZIP</strong><small>x64 · alternate installer</small><b>Download .zip ↗</b></a>
+        <a class="platform-card reveal" data-file="macOS-arm64.dmg" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-arm64.dmg" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>Apple Silicon</strong><small>M1–M4 · read-only DMG</small><b>Download .dmg ↗</b></a>
+        <a class="platform-card reveal" data-file="macOS-arm64.zip" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-arm64.zip" target="_blank" rel="noopener"><span class="platform-icon">◈</span><strong>Apple Silicon ZIP</strong><small>M1–M4 · alternate installer</small><b>Download .zip ↗</b></a>
+        <a class="platform-card reveal" data-file="Linux-x86_64.AppImage" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Linux-x86_64.AppImage" target="_blank" rel="noopener"><span class="platform-icon">⬡</span><strong>Linux AppImage</strong><small>x86_64 · portable</small><b>Download .AppImage ↗</b></a>
+        <a class="platform-card reveal" data-file="Linux-amd64.deb" href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Linux-amd64.deb" target="_blank" rel="noopener"><span class="platform-icon">⬡</span><strong>Linux Debian</strong><small>Ubuntu / Debian · amd64</small><b>Download .deb ↗</b></a>
       </div>
       <div class="source-note reveal"><code>npm install && pip install -r backend/requirements.txt && npm start</code><button id="copy-command">Copy source command ⧉</button></div>
-      <p class="fine">Unsigned installers may trigger an OS warning on first launch. Verify downloads against <a href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/SHA256SUMS.txt" target="_blank" rel="noopener"><code>SHA256SUMS.txt</code></a>. If a Mac DMG will not mount, check its checksum and use the matching ZIP. <a href="https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.1.0" target="_blank" rel="noopener">All release assets ↗</a></p>
+      <p class="fine">Unsigned installers may trigger an OS warning on first launch. Verify downloads against <a href="https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/SHA256SUMS.txt" target="_blank" rel="noopener"><code>SHA256SUMS.txt</code></a>. If a Mac DMG will not mount, check its checksum and use the matching ZIP. <a href="https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.2.0" target="_blank" rel="noopener">All release assets ↗</a></p>
     </section>
 
     <section class="section faq-section">
@@ -181,7 +185,7 @@
   </main>
 
   <footer>
-    <img src="assets/logo.svg" alt="AI Clipper Pro" />
+    <img src="assets/logo-mark.png" alt="AI Clipper Pro" />
     <h3>Your clips. Your machine. Your rules.</h3>
     <div class="footer-links"><a href="#download">Download</a><a href="https://github.com/Analoggeek/AiFreeClipping">GitHub</a><a href="https://github.com/Analoggeek/AiFreeClipping/blob/main/README.md">Docs</a><a href="https://github.com/Analoggeek/AiFreeClipping/issues">Support</a></div>
     <p class="made-footer">MADE BY <b>ANALOGGEEK</b> · © 2026 · MIT LICENSE</p>

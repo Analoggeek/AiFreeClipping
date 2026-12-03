@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="AI Clipper Pro" width="96" />
+  <img src="assets/logo-mark.png" alt="AI Clipper Pro" width="128" />
 </p>
 
 <h1 align="center">AI Clipper Pro</h1>
@@ -23,6 +23,8 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 - **One connected workflow** — download → analyse → clip → edit → export.
 - **Professional editor** — video, sticker and audio tracks, sound effects, stock media, AI image generation and a generated-clips list that adds source cuts directly to the timeline.
 - **Composition-aware clipping** — arrange gameplay/player panels with adjustable proportions and export-matched clean, neon or double outlines; see the same composition in the live preview, individual renders and timeline exports. On full-frame portrait clips, available local tracking can follow a visible subject and snap at scene cuts.
+- **Pause, resume and come back later** — durable transcription checkpoints survive Pause, Stop and app restarts. Resume clipping from saved audio progress; batch exports skip verified completed clips.
+- **Faster long-video transcription** — Fast mode uses greedy decoding and segment timing instead of beam search plus word alignment. CPU thread use adapts to the machine; only audio is decoded, so 4K pixels do not add ASR inference work.
 - **Progress you can follow** — see Whisper's per-video audio position, model/device and transcription time; choose Fast, Balanced or Accurate decoding for your speed/accuracy preference.
 - **YouTube browser sign-in (optional)** — use a signed-in local browser profile for downloads and playlists when YouTube requires it. Cookie contents are read locally and not saved by the app; YouTube can still challenge a session.
 - **Reliable exports** — neutral-contrast Rec.709 H.264/AAC MP4s with fast-start metadata and real `.mp4` download filenames for QuickTime. Exports have no app watermark by default; add your own channel logo in Settings if you want one.
@@ -46,20 +48,20 @@ Most clipping tools upload your footage to someone else's cloud, charge per clip
 
 ## Quick start
 
-### 1. Install v6.1.0 (recommended)
+### 1. Install v6.2.0 (recommended)
 
-The v6.1.0 installers include the app, Python engine, FFmpeg, platform icons and the Silero VAD asset required by bundled speech transcription. Download the build for your machine:
+The v6.2.0 installers include the app, Python engine, FFmpeg, platform icons and the Silero VAD asset required by bundled speech transcription. Download the build for your machine:
 
-- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-x64.exe)
-- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Windows-arm64.exe)
-- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-x64.zip)
-- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-macOS-arm64.zip)
-- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-x86_64.AppImage)
-- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/AI-Clipper-Pro-6.1.0-Linux-amd64.deb)
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-arm64.zip)
+- **Linux x64 AppImage:** [AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [DEB package](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Linux-amd64.deb)
 
-[View the v6.1.0 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.1.0) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.1.0/manifest.json)
+[View the v6.2.0 release and all assets](https://github.com/Analoggeek/AiFreeClipping/releases/tag/v6.2.0) · [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/manifest.json)
 
-**v6.1.0 performance & reliability:** Long-video scoring is substantially faster in the targeted benchmark, background jobs now use a persistent dedicated loop, heavy work is offloaded from API request loops, downloads and batch failures are isolated more safely, and temporary engine interruptions recover automatically. See the [performance audit](docs/PERFORMANCE.md) for measurements and caveats.
+**New in v6.2.0:** resumable transcription, Pause / Resume / Stop controls, fingerprint-validated transcript and export checkpoints, safer atomic MP4 promotion, faster greedy ASR defaults and refreshed purple branding. Completed transcripts and verified batch/project exports can be reused after restart. Changed source media, models or output settings invalidate their checkpoints. See the [performance and resume audit](docs/PERFORMANCE.md).
 
 **Previous v6.0.8 CPU performance target:** Settings offers 50%, 80% and 90% work-budget levels for clip rendering and exports. Higher targets may allow more parallel workers or FFmpeg threads; actual CPU usage and completion time depend on the hardware, media and workload.
 
@@ -100,7 +102,17 @@ Open the URL printed in the terminal. The local token is read from `~/.AiFreeCli
 
 The sidebar shows live CPU, RAM, disk, GPU and worker count. Rendering automatically prefers NVIDIA NVENC or Apple VideoToolbox, then falls back to libx264. Whisper uses the device supported by the installed CTranslate2 backend; standard packaged Apple Silicon builds use CPU/int8 unless an experimental MPS-enabled build is installed. No Metal speedup is assumed.
 
-In **Settings → Transcription speed**, select **Fast** (beam 1), **Balanced** (beam 3, default) or **Accurate** (beam 5). Lower beams can reduce transcription work at some cost to accuracy; word timestamps stay enabled for clip scoring. During analysis, progress follows the audio position for each video and shows the active model/device and elapsed inference time.
+In **Settings → Transcription speed**, select **Fast** (beam 1, default), **Balanced** (beam 3) or **Accurate** (beam 5). Fast uses segment timing and skips the extra word-alignment pass; Balanced/Accurate retain word timestamps. Actual speed depends on model, CPU/GPU, audio and thermals; no universal speedup is promised. During analysis, progress follows absolute audio position and shows the active model/device.
+
+### Pause, cancel, restart and resume
+
+- **Pause** stops transcription at a checkpoint and leaves the job in `paused`, not `done`. **Resume** recreates the tracked operation with the same payload, including after an engine restart.
+- **Stop** cancels the job but keeps durable transcript progress and verified completed exports. Starting or resuming the same operation reuses them.
+- Transcript snapshots are atomic and scoped to the source content signature, local model weights, language, decoding/device settings and chunk format. Changed inputs are transcribed again instead of reusing stale text.
+- Batch exports checkpoint each **fully rendered and validated** clip. Resume skips matching completed clips. An interrupted current clip or timeline render starts again in a new temporary file; partial MP4s are never appended to or promoted as finished output.
+- A completed matching project export is reused after MP4 stream/signature validation. Arbitrary partial timeline renders are not treated as resumable media.
+
+
 
 ```bash
 export RENDER_WORKERS=4     # requested parallel batch count (bounded by the per-job CPU budget)
@@ -141,7 +153,7 @@ Auto Edit and batch exports budget worker and FFmpeg filter/codec threads togeth
 ## Build installers
 
 ```bash
-bash scripts/release-all.sh 6.1.0 --all
+bash scripts/release-all.sh 6.2.0 --all
 ```
 
 By default, the script builds and verifies the full eight-installer matrix (Windows x64/ARM64, macOS Intel/Apple Silicon DMG + ZIP, Linux x64 AppImage/DEB) in GitHub Actions without publishing. The all-target dispatch requires a clean working tree with the current branch pushed to `origin`, so CI builds the exact source revision. Add `--publish` only when the full matrix is ready; the workflow then creates the GitHub Release with checksums. See [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).

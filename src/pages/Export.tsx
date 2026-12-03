@@ -28,7 +28,8 @@ export default function ExportPage({ notify, openEditor, clipSelection, setClipS
         notify(`${summary}${warnings.length ? ` ${warnings.length} item(s) were skipped: ${warnings[0]}` : ''}`);
       }
       if (job.status === 'error') notify(job.error || job.message);
-      if (job.status === 'cancelled') notify(`${batchLabel} cancelled.`);
+      if (job.status === 'cancelled') { refresh(); notify(`${batchLabel} stopped. Verified completed exports and checkpoints were kept.`); }
+      if (job.status === 'paused') { refresh(); notify(`${batchLabel} paused. Resume skips verified completed exports.`); }
     });
   }, [batchJob, batchLabel, notify, refresh]);
 
@@ -100,7 +101,7 @@ export default function ExportPage({ notify, openEditor, clipSelection, setClipS
             })}
           </div>
         )}
-        {batchJob && <JobTracker jobId={batchJob} label={batchLabel} />}
+        {batchJob && <JobTracker jobId={batchJob} label={batchLabel} onResume={setBatchJob} />}
         <div className="panel-actions"><button className="ghost-btn" onClick={() => folder && window.desktop?.openPath(folder)}><FolderOpen size={15} /> Open rendered-clips folder</button></div>
       </Panel>
 

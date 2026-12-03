@@ -5,6 +5,7 @@ import asyncio
 import math
 import os
 import subprocess
+import uuid
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 from ..config import EXPORTS, ffmpeg_binary
 from ..performance import cpu_budget_cores
 from .sfx import sfx_path
+from .control import JobPaused, JobCancelled
 from .utils import probe, safe_name
 
 RESOLUTIONS = {
@@ -468,15 +470,19 @@ def _compose_regions(
     return None
 
 
-async def encode(args: list[str], duration: float, on_progress=None) -> Path:
+async def encode(args: list[str], duration: float, on_progress=None, control=None) -> Path:
     """Run FFmpeg while draining both pipes so diagnostics cannot stall rendering."""
     output = Path(args[-1])
     process = await asyncio.create_subprocess_exec(
         *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
     assert process.stdout is not None and process.stderr is not None
+    if control:
+        control.attach_process(process)
     stderr_task = asyncio.create_task(process.stderr.read())
     try:
+        if control:
+            control.checkpoint()
         while True:
             line = await process.stdout.readline()
             if not line:
@@ -493,6 +499,13 @@ async def encode(args: list[str], duration: float, on_progress=None) -> Path:
                     pass
         stderr = (await stderr_task).decode("utf-8", "ignore")
         code = await process.wait()
+    except (JobPaused, JobCancelled):
+        if process.returncode is None:
+            process.terminate()
+            await process.wait()
+        await asyncio.gather(stderr_task, return_exceptions=True)
+        output.unlink(missing_ok=True)
+        raise
     except asyncio.CancelledError:
         if process.returncode is None:
             process.terminate()
@@ -515,6 +528,11 @@ async def encode(args: list[str], duration: float, on_progress=None) -> Path:
         await asyncio.gather(stderr_task, return_exceptions=True)
         output.unlink(missing_ok=True)
         raise
+    if control:
+        control.detach_process(process)
+        # FFmpeg exits non-zero when Pause terminates it. Preserve the explicit
+        # paused state instead of misreporting that expected stop as an error.
+        control.checkpoint()
     if code != 0 or not output.exists() or output.stat().st_size == 0:
         output.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg failed ({code}): {stderr[-1200:]}")
@@ -776,13 +794,16 @@ def _replace_video_encoder(args: list[str], encoder: str) -> list[str]:
 
 
 async def _encode_validated_mp4(
-    args: list[str], duration: float, on_progress=None, *, encoder: str,
+    args: list[str], duration: float, on_progress=None, *, encoder: str, control=None,
 ) -> None:
     """Encode, verify the playable MP4 streams, and retry auto hardware failures in software."""
     output = Path(args[-1])
 
     async def encode_and_validate(command: list[str]) -> None:
-        await encode(command, duration, on_progress)
+        if control:
+            await encode(command, duration, on_progress, control=control)
+        else:
+            await encode(command, duration, on_progress)
         try:
             await asyncio.to_thread(_validate_mp4, output)
         except asyncio.CancelledError:
@@ -801,7 +822,7 @@ async def _encode_validated_mp4(
         output.unlink(missing_ok=True)
         try:
             await encode_and_validate(args)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, JobPaused, JobCancelled):
             output.unlink(missing_ok=True)
             raise
         except Exception as fallback_error:
@@ -816,7 +837,7 @@ async def _encode_validated_mp4(
 
     try:
         await encode_and_validate(args)
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, JobPaused, JobCancelled):
         output.unlink(missing_ok=True)
         raise
     except _HardwareCompatibilityError as exc:
@@ -838,26 +859,37 @@ async def render_clip(
     end: float,
     output: str,
     options: dict[str, Any],
-    on_progress=None,
+    on_progress=None, control=None,
 ) -> str:
+    if control:
+        control.checkpoint()
     info = await asyncio.to_thread(probe, media_path)
     options = dict(options)
     options.setdefault("source_width", info.get("width", 1080))
     options.setdefault("source_height", info.get("height", 1920))
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     encoder = _encoder()
+    final_output = Path(output)
+    temporary = final_output.with_name(f".{final_output.stem}.{uuid.uuid4().hex}.partial.mp4")
     args = build_clip_args(
-        media_path, start, end, output, options,
+        media_path, start, end, str(temporary), options,
         has_audio=bool(info.get("audio_codec")), encoder=encoder,
     )
     speed = max(0.25, min(float(options.get("speed", 1)), 4))
     duration = max(0.5, float(end) - max(0.0, float(start))) / speed
-    await _encode_validated_mp4(args, duration, on_progress, encoder=encoder)
+    try:
+        await _encode_validated_mp4(args, duration, on_progress, encoder=encoder, control=control)
+        if control:
+            control.checkpoint()
+        if temporary.exists():
+            temporary.replace(final_output)
+    finally:
+        temporary.unlink(missing_ok=True)
     return output
 
 
 async def render_timeline(
-    timeline: dict[str, Any], output: str, on_progress=None, watermark_path: str | None = None
+    timeline: dict[str, Any], output: str, on_progress=None, watermark_path: str | None = None, control=None,
 ) -> str:
     """Render a full CapCut-style multi-track project to a single MP4."""
     tracks = timeline.get("tracks") or {}
@@ -867,6 +899,10 @@ async def render_timeline(
     aspect = timeline.get("aspect", "9:16")
     resolution = timeline.get("resolution", "1080p")
     Path(output).parent.mkdir(parents=True, exist_ok=True)
+    if control:
+        control.checkpoint()
+    final_output = Path(output)
+    temporary = final_output.with_name(f".{final_output.stem}.{uuid.uuid4().hex}.partial.mp4")
     args: list[str] = [ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error"]
     media_inputs: list[dict[str, Any]] = []
     indexed_video: list[tuple[dict[str, Any], int]] = []
@@ -1050,9 +1086,16 @@ async def render_timeline(
         "-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]",
         *_thread_args(), *_video_codec_args(encoder),
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-        "-t", f"{total:.3f}", "-progress", "pipe:1", "-nostats", output,
+        "-t", f"{total:.3f}", "-progress", "pipe:1", "-nostats", str(temporary),
     ]
-    await _encode_validated_mp4(args, total, on_progress, encoder=encoder)
+    try:
+        await _encode_validated_mp4(args, total, on_progress, encoder=encoder, control=control)
+        if control:
+            control.checkpoint()
+        if temporary.exists():
+            temporary.replace(final_output)
+    finally:
+        temporary.unlink(missing_ok=True)
     return output
 
 

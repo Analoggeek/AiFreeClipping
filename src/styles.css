@@ -779,3 +779,15 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .theme-toggle { min-width: 36px; padding: 7px 8px; gap: 5px; }
   .theme-toggle span { font-size: 10px; }
 }
+
+/* Resumable operation controls */
+.job-tracker-head > span { flex: 1; min-width: 0; }
+.job-control { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: #171d32; color: #c8d1ed; font-size: 10px; }
+.job-control:hover, .job-control.resume { border-color: rgba(52,211,153,.45); color: #6ee7b7; }
+.job-tracker.job-paused { border-color: rgba(245,158,11,.45); }
+.job-tracker.job-paused .progress > div { background: var(--amber); }
+.sidebar-job:has(.sidebar-job-resume) { grid-template-columns: minmax(0, 1fr) auto 22px 20px; }
+.sidebar-job-resume { width: 22px; height: 20px; padding: 3px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #6ee7b7; }
+.sidebar-job-resume:hover { background: rgba(52,211,153,.12); }
+.sidebar-job.job-paused > span { color: var(--amber); }
+.sidebar-job.job-paused .progress > div { background: var(--amber); }

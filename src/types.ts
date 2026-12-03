@@ -15,7 +15,7 @@ export type Media = {
 export type Job = {
   id: string;
   kind: string;
-  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+  status: 'queued' | 'running' | 'paused' | 'done' | 'error' | 'cancelled';
   progress: number;
   message: string;
   result?: Record<string, unknown> | null;

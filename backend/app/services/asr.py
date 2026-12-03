@@ -1,20 +1,32 @@
-"""Local speech-to-text with faster-whisper for transcript-aware clip scoring."""
+"""Resumable local speech-to-text with faster-whisper.
+
+Only audio is decoded; source video resolution does not affect ASR work. Every
+completed chunk is atomically checkpointed and validated against the source and
+all inference settings before it is reused.
+"""
 from __future__ import annotations
 
 import asyncio
 import os
 import time
+import threading
+import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from ..config import CACHE, env
+from ..config import CACHE, env, ffmpeg_binary
+from . import checkpoints
 
 _MODELS: dict[tuple, Any] = {}
-_DEFAULT_BEAM_SIZE = 3
+_DEFAULT_BEAM_SIZE = 1
+_CHUNK_SECONDS = 300.0
+_INFERENCE_LOCKS: dict[str, threading.Lock] = {}
+_INFERENCE_LOCKS_GUARD = threading.Lock()
 
 
 def _resolve_whisper_beam_size() -> int:
-    """Use a moderate beam by default to reduce CPU decode time without greedy decoding."""
+    """Greedy decoding is the fast default; Balanced/Accurate remain available."""
     from ..db import db
 
     configured = env("WHISPER_BEAM_SIZE") or db.get_setting("whisper_beam_size", "")
@@ -78,7 +90,16 @@ def _load(size: str, device: str, compute: str):
             raise RuntimeError(
                 "faster-whisper is not installed. Run: pip install faster-whisper, or install the Whisper model from the Models page."
             ) from exc
-        _MODELS[key] = WhisperModel(size, device=device, compute_type=compute)
+        kwargs: dict[str, Any] = {}
+        if device == "cpu":
+            # One inference worker can use the available physical cores rather
+            # than faster-whisper's conservative four-thread default.
+            try:
+                requested_threads = int(env("WHISPER_CPU_THREADS", "16"))
+            except (TypeError, ValueError, OverflowError):
+                requested_threads = 16
+            kwargs["cpu_threads"] = max(1, min(os.cpu_count() or 4, requested_threads))
+        _MODELS[key] = WhisperModel(size, device=device, compute_type=compute, **kwargs)
     return _MODELS[key]
 
 
@@ -89,123 +110,248 @@ def _is_missing_vad_asset_error(error: Exception) -> bool:
     )
 
 
-async def transcribe(
-    path: str,
-    model: str | None = None,
-    language: str | None = None,
-    word_timestamps: bool = True,
-    on_progress=None,
-) -> dict[str, Any]:
-    # Resolve activation from the persisted settings database as well as env,
-    # so a downloaded model remains selected after relaunching the desktop app.
-    size = _resolve_whisper_model(model)
-    beam_size = _resolve_whisper_beam_size()
-    device = "cpu"
-    compute = "int8"
-    mps_available = False
+def _device_settings() -> tuple[str, str]:
+    device, compute, mps_available = "cpu", "int8", False
     try:
-        # Probe the actual CTranslate2 backend instead of PyTorch. Standard
-        # packaged wheels use CPU on Apple Silicon; MPS is experimental and only
-        # enabled when the installed CTranslate2 build exposes it.
         import ctranslate2  # type: ignore
 
         if ctranslate2.get_cuda_device_count() > 0:
             device = "cuda"
-            supported_compute = ctranslate2.get_supported_compute_types("cuda")
-            compute = "float16" if "float16" in supported_compute else "int8"
+            supported = ctranslate2.get_supported_compute_types("cuda")
+            compute = "float16" if "float16" in supported else "int8"
         else:
             try:
-                mps_compute_types = ctranslate2.get_supported_compute_types("mps")
-                if mps_compute_types:
+                if ctranslate2.get_supported_compute_types("mps"):
                     mps_available = True
                     device = "mps"
                     compute = next(
-                        (item for item in ("float16", "float32", "int8") if item in mps_compute_types),
+                        (item for item in ("float16", "float32", "int8") if item in ctranslate2.get_supported_compute_types("mps")),
                         "int8",
                     )
             except Exception:
                 pass
     except Exception:
         pass
-    requested_device = env("WHISPER_DEVICE").strip().lower()
-    unsupported_mps = requested_device == "mps" and not mps_available
-    if requested_device in {"cpu", "cuda"}:
-        device = requested_device
-    elif requested_device == "mps":
+    requested = env("WHISPER_DEVICE").strip().lower()
+    unsupported_mps = requested == "mps" and not mps_available
+    if requested in {"cpu", "cuda"}:
+        device = requested
+    elif requested == "mps":
         device = "mps" if mps_available else "cpu"
         if unsupported_mps:
             compute = "int8"
     if env("WHISPER_COMPUTE") and not unsupported_mps:
         compute = env("WHISPER_COMPUTE")
-    loop = asyncio.get_running_loop()
+    return device, compute
+
+
+def _checkpoint_identity(path: str, model: str, language: str | None, words: bool, beam: int, device: str, compute: str) -> tuple[Any, str, Path]:
+    source = checkpoints.file_signature(path)
+    model_path = Path(model).expanduser()
+    model_signature = checkpoints.file_signature(model_path / "model.bin") if (model_path / "model.bin").is_file() else {"name": model}
+    identity = {
+        "source": source, "model": model_signature, "language": language,
+        "word_timestamps": words, "beam_size": beam, "device": device, "compute": compute,
+        "chunk_seconds": _CHUNK_SECONDS, "asr_revision": 3,
+    }
+    fingerprint = checkpoints.digest(identity)
+    return identity, fingerprint, checkpoints.checkpoint_path("transcripts", identity)
+
+
+
+def _source_duration(path: str) -> float:
+    try:
+        from .utils import probe
+        return max(0.0, float(probe(path).get("duration") or 0))
+    except Exception:
+        # Whisper remains the source of truth for synthetic/test backends and
+        # formats that ffprobe cannot inspect.
+        return 0.0
+
+
+def _extract_audio_chunk(path: str, start: float, end: float, control=None) -> str:
+    """Decode only a bounded audio interval; never render source video frames."""
+    handle = tempfile.NamedTemporaryFile(prefix="aifreeclip-asr-", suffix=".wav", delete=False)
+    target = Path(handle.name)
+    handle.close()
+    command = [
+        ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error",
+        "-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}", "-i", path,
+        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(target),
+    ]
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    completed = False
+    if control:
+        control.attach_process(process)
+    try:
+        _stdout, stderr = process.communicate()
+        if process.returncode != 0:
+            raise RuntimeError(f"Audio extraction failed: {stderr.decode('utf-8', 'ignore')[-800:]}")
+        if control:
+            control.checkpoint()
+        completed = True
+        return str(target)
+    finally:
+        if control:
+            control.detach_process(process)
+        if process.returncode is None:
+            process.kill(); process.wait()
+        if not completed:
+            target.unlink(missing_ok=True)
+
+
+def _saved_result(saved: dict[str, Any], model: str, device: str, beam: int) -> dict[str, Any]:
+    data = saved.get("data") or {}
+    segments = data.get("segments") if isinstance(data.get("segments"), list) else []
+    return {
+        "language": data.get("language") or "unknown",
+        "language_probability": float(data.get("language_probability") or 0),
+        "duration": float(data.get("duration") or 0), "model": model, "device": device,
+        "beam_size": beam, "model_load_seconds": 0, "transcription_seconds": 0,
+        "segments": segments, "text": " ".join(str(s.get("text") or "") for s in segments),
+        "resumed": True, "checkpoint_restored": True,
+    }
+
+
+async def transcribe(
+    path: str,
+    model: str | None = None,
+    language: str | None = None,
+    word_timestamps: bool = True,
+    on_progress=None,
+    control=None,
+) -> dict[str, Any]:
+    size = _resolve_whisper_model(model)
+    beam_size = _resolve_whisper_beam_size()
+    # DTW word alignment is a substantial extra inference pass. Fast mode uses
+    # segment timings; the clip scorer has a tested segment-timing fallback.
+    word_timestamps = bool(word_timestamps and beam_size > 1)
+    device, compute = _device_settings()
+    _identity, fingerprint, cache_path = _checkpoint_identity(path, size, language, word_timestamps, beam_size, device, compute)
+    saved = await asyncio.to_thread(checkpoints.load, cache_path, fingerprint)
+    data = dict(saved.get("data") or {})
+    source_duration = await asyncio.to_thread(_source_duration, path)
+    if source_duration:
+        data["duration"] = max(float(data.get("duration") or 0), source_duration)
+    # Use extracted chunks whenever this source is probe-able in the current
+    # process; a saved duration alone must not switch synthetic/legacy backends.
+    chunked_audio = bool(source_duration)
+    if data.get("complete"):
+        if on_progress:
+            on_progress(90, "Restored completed transcript checkpoint — no audio re-transcribed.")
+        return _saved_result(saved, size, device, beam_size)
+
     if on_progress:
         on_progress(5, f"Loading Whisper {size} on {device} (beam {beam_size})…")
     load_started = time.monotonic()
     whisper = await asyncio.to_thread(_load, size, device, compute)
     model_load_seconds = time.monotonic() - load_started
-    if on_progress:
-        on_progress(25, f"Transcribing audio with Whisper {size} on {device}…")
+    loop = asyncio.get_running_loop()
+    result_segments = list(data.get("segments") or [])
+    last_checkpoint_at = time.monotonic()
+    cursor = max(0.0, float(data.get("cursor") or 0))
+    restored_segments = len(result_segments)
+    restored_cursor = cursor
 
-    def report_from_worker(progress: float, message: str) -> None:
+    def report(progress: float, message: str) -> None:
         if not on_progress:
             return
         try:
             loop.call_soon_threadsafe(on_progress, progress, message)
         except RuntimeError:
-            # A caller may close its event loop while an inference thread exits.
             pass
 
-    def work(use_vad: bool):
-        options = {
-            "language": language,
-            "word_timestamps": word_timestamps,
-            "vad_filter": use_vad,
-            "beam_size": beam_size,
+    def checkpoint(*, complete: bool = False, info=None, duration: float = 0) -> None:
+        nonlocal data, last_checkpoint_at
+        last_checkpoint_at = time.monotonic()
+        data = {
+            "cursor": cursor, "segments": result_segments, "complete": complete,
+            "duration": max(float(data.get("duration") or 0), duration, float(getattr(info, "duration", 0) or 0)),
+            "language": getattr(info, "language", None) or data.get("language") or language,
+            "language_probability": float(getattr(info, "language_probability", 0) or data.get("language_probability") or 0),
         }
-        if use_vad:
-            options["vad_parameters"] = {"min_silence_duration_ms": 400}
-        segments, info = whisper.transcribe(path, **options)
-        duration = max(0.0, float(getattr(info, "duration", 0) or 0))
-        last_audio_end = 0.0
-        last_progress = 25.0
-        last_report_at = time.monotonic()
-        result_segments = []
-        for segment in segments:
+        checkpoints.save(cache_path, fingerprint, data)
+
+    def run_chunks(use_vad: bool):
+        nonlocal cursor, result_segments
+        if control:
+            control.checkpoint()
+        if cursor:
+            report(25, f"Resuming transcript at {_format_audio_time(cursor)} · {len(result_segments)} saved segments")
+        else:
+            report(25, f"Transcribing audio with Whisper {size} on {device}…")
+        duration = float(data.get("duration") or 0)
+        info = None
+        while not duration or cursor < duration - 0.05:
+            # The first pass discovers source duration. Later passes transcribe
+            # bounded chunks, so silence and completed speech both checkpoint.
+            chunk_end = cursor + _CHUNK_SECONDS
+            if duration:
+                chunk_end = min(duration, chunk_end)
+            chunk_audio = None
+            if chunked_audio:
+                chunk_audio = _extract_audio_chunk(path, cursor, chunk_end, control)
+            options = {
+                "language": language or data.get("language"),
+                "word_timestamps": word_timestamps,
+                "vad_filter": use_vad,
+                "beam_size": beam_size,
+                "condition_on_previous_text": False,
+                "clip_timestamps": "0" if chunked_audio else (f"{cursor:.3f},{chunk_end:.3f}" if duration else f"{cursor:.3f}"),
+            }
+            if use_vad:
+                options["vad_parameters"] = {"min_silence_duration_ms": 400}
+            base_offset = cursor if chunked_audio else 0.0
             try:
-                last_audio_end = max(last_audio_end, float(segment.end))
-            except (TypeError, ValueError, OverflowError):
-                pass
-            words = []
-            for word in segment.words or []:
-                words.append(
-                    {
-                        "word": word.word,
-                        "start": round(float(word.start), 3),
-                        "end": round(float(word.end), 3),
-                        "probability": round(float(word.probability), 3),
-                    }
-                )
-            result_segments.append(
-                {
-                    "start": round(float(segment.start), 3),
-                    "end": round(float(segment.end), 3),
-                    "text": segment.text.strip(),
-                    "words": words,
-                }
-            )
-            if on_progress and duration > 0 and last_audio_end > 0:
-                fraction = min(0.99, max(0.0, last_audio_end / duration))
-                progress = 25 + fraction * 64
-                now = time.monotonic()
-                if progress >= last_progress + 1.5 or now - last_report_at >= 2.0:
-                    message = (
-                        f"Transcribing with Whisper {size} on {device} · "
-                        f"{_format_audio_time(last_audio_end)} / {_format_audio_time(duration)} audio"
-                    )
-                    report_from_worker(progress, message)
-                    last_progress = progress
-                    last_report_at = now
+                segments, info = whisper.transcribe(chunk_audio or path, **options)
+                if not chunked_audio:
+                    duration = max(0.0, float(getattr(info, "duration", 0) or 0))
+                if not duration:
+                    break
+                chunk_end = min(duration, chunk_end)
+                for segment in segments:
+                    if control:
+                        if control.pause_requested:
+                            checkpoint(info=info, duration=duration)
+                        control.checkpoint()
+                    try:
+                        segment_end = float(segment.end) + base_offset
+                        segment_start = float(segment.start) + base_offset
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if segment_end <= base_offset + 0.001:
+                        continue
+                    words = [
+                        {"word": word.word, "start": round(float(word.start) + base_offset, 3), "end": round(float(word.end) + base_offset, 3), "probability": round(float(word.probability), 3)}
+                        for word in segment.words or []
+                    ]
+                    result_segments.append({"start": round(segment_start, 3), "end": round(segment_end, 3), "text": segment.text.strip(), "words": words})
+                    result_segments.sort(key=lambda item: float(item.get("start") or 0))
+                    fraction = min(0.99, max(0.0, segment_end / duration))
+                    report(25 + fraction * 64, f"Transcribing with Whisper {size} on {device} · {_format_audio_time(segment_end)} / {_format_audio_time(duration)} audio · checkpoint saved")
+                    cursor = max(cursor, segment_end)
+                    if (control and control.pause_requested) or time.monotonic() - last_checkpoint_at >= 5:
+                        checkpoint(info=info, duration=duration)
+            finally:
+                if chunk_audio:
+                    Path(chunk_audio).unlink(missing_ok=True)
+            if control:
+                if control.pause_requested:
+                    checkpoint(info=info, duration=duration)
+                control.checkpoint()
+            cursor = max(cursor, chunk_end)
+            checkpoint(info=info, duration=duration)
+            if chunk_end >= duration - 0.05:
+                break
         return result_segments, info
+
+    def work(use_vad: bool):
+        # A cancelled to_thread call may take one segment to acknowledge the
+        # event. Do not let an immediate resume infer the same cache concurrently.
+        with _INFERENCE_LOCKS_GUARD:
+            lock = _INFERENCE_LOCKS.setdefault(str(cache_path), threading.Lock())
+        with lock:
+            return run_chunks(use_vad)
 
     inference_started = time.monotonic()
     try:
@@ -213,28 +359,21 @@ async def transcribe(
     except Exception as exc:
         if not _is_missing_vad_asset_error(exc):
             raise
+        # A failed VAD chunk has no committed cursor. Reuse earlier valid chunks.
         if on_progress:
-            on_progress(50, "Silero VAD asset missing; retrying transcription without VAD…")
+            on_progress(25, "Silero VAD asset missing; continuing without VAD from the saved checkpoint…")
         segments, info = await asyncio.to_thread(work, False)
+    checkpoint(complete=True, info=info)
     inference_seconds = time.monotonic() - inference_started
-    # Drain chunk-progress callbacks posted by the inference thread before the
-    # final completion event so progress stays ordered in the UI.
     if on_progress:
         await asyncio.sleep(0)
-        on_progress(
-            90,
-            f"Transcript ready · {_format_audio_time(float(info.duration or 0))} audio "
-            f"in {inference_seconds:.0f}s",
-        )
+        on_progress(90, f"Transcript ready · checkpoint saved · {_format_audio_time(float(getattr(info, 'duration', 0) or data.get('duration') or 0))} audio in {inference_seconds:.0f}s")
     return {
-        "language": info.language,
-        "language_probability": round(float(info.language_probability), 3),
-        "duration": float(info.duration or 0),
-        "model": size,
-        "device": device,
-        "beam_size": beam_size,
-        "model_load_seconds": round(model_load_seconds, 2),
-        "transcription_seconds": round(inference_seconds, 2),
-        "segments": segments,
-        "text": " ".join(s["text"] for s in segments),
+        "language": data.get("language") or language or "unknown",
+        "language_probability": round(float(data.get("language_probability") or 0), 3),
+        "duration": float(data.get("duration") or 0), "model": size, "device": device,
+        "beam_size": beam_size, "model_load_seconds": round(model_load_seconds, 2),
+        "transcription_seconds": round(inference_seconds, 2), "segments": segments,
+        "text": " ".join(s["text"] for s in segments), "resumed": restored_cursor > 0,
+        "checkpoint_restored": restored_segments > 0,
     }

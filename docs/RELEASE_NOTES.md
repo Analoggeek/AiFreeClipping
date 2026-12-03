@@ -1,5 +1,32 @@
 # Release notes
 
+## v6.2.0 — resumable AI workflows and faster transcription
+
+### Downloads
+
+- **Windows x64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Windows-x64.exe)
+- **Windows ARM64:** [Installer (.exe)](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Windows-arm64.exe)
+- **macOS Intel:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-x64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-x64.zip)
+- **macOS Apple Silicon:** [DMG](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-arm64.dmg) · [ZIP fallback](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-macOS-arm64.zip)
+- **Linux AppImage:** [AI-Clipper-Pro-6.2.0-Linux-x86_64.AppImage](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Linux-x86_64.AppImage)
+- **Linux Debian/Ubuntu:** [AI-Clipper-Pro-6.2.0-Linux-amd64.deb](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/AI-Clipper-Pro-6.2.0-Linux-amd64.deb)
+- [SHA256 checksums](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/SHA256SUMS.txt) · [Manifest](https://github.com/Analoggeek/AiFreeClipping/releases/download/v6.2.0/manifest.json)
+
+### Highlights
+
+- **Pause / Resume / Stop for clipping and exports.** Transcription progress is checkpointed atomically and can resume after cancellation or an app/engine restart. Resume recreates the operation with its original payload and returns a new job ID.
+- **Checkpoint safety.** Transcript reuse is scoped to source content, model weights, language, decoder/device and chunk settings. Export reuse additionally validates cut/effect settings, encoder, final output signature and playable H.264/AAC streams. Changed inputs never silently reuse stale results.
+- **Faster long-video ASR defaults.** Fast mode now uses greedy beam 1 and segment timing, avoiding beam-search and DTW word-alignment overhead. CPU inference can use up to 16 configurable threads instead of the conservative four-thread default. Balanced/Accurate retain word timestamps. Only source audio is decoded for Whisper; 4K video resolution is not an ASR workload multiplier.
+- **Verified export resume.** Batch jobs skip fully completed, fingerprint-matching MP4s. A completed matching timeline export is also reused. Interrupted current clip/timeline renders start again from a clean temporary file—partial MP4s are never presented as completed output.
+- **Atomic output promotion.** FFmpeg renders into unique `.partial.mp4` paths and only validated complete files replace final outputs, including when paused or cancelled.
+- **New supplied purple identity** across the app mark, native Windows/macOS/Linux icons, splash and website. The README and website now document real resume behavior and performance trade-offs.
+
+### Validation and limits
+
+- **183 backend tests**, including interrupted ASR resume, duplicate prevention, cache invalidation, atomic checkpoint corruption handling, pause/job recreation and partial-render protection.
+- Native FFmpeg H.264/AAC smoke, atomic output promotion and verified export-cache reuse passed; TypeScript production build and timeline tests are required release gates.
+- No universal transcription speedup is claimed. Actual inference time depends on selected Whisper weights, hardware, audio and thermals. A physical two-hour 4K workload should be benchmarked on the target machine; this workspace did not have Whisper weights available for that measurement.
+
 ## v6.1.0 — faster discovery and resilient background jobs
 
 ### Downloads

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import inspect
 import logging
 import os
 import secrets
@@ -34,8 +35,9 @@ from .schemas import (
     RegionSelection, RenderRequest, SettingsPatch,
     VisionRequest,
 )
-from .services import assets, downloader, images, llm, models, render, scoring, sfx, vision
+from .services import assets, downloader, exports, images, llm, models, render, scoring, sfx, vision
 from .services.asr import transcribe
+from .services.control import JobPaused, JobCancelled
 from .services.tts import synthesize
 from .services.utils import file_stream, probe, thumbnail
 
@@ -232,6 +234,38 @@ async def cancel_job(job_id: str):
     return ok(cancelled=True)
 
 
+@app.post("/api/jobs/{job_id}/pause")
+async def pause_job(job_id: str):
+    if not jobs.get(job_id):
+        return JSONResponse({"detail": "Job not found"}, status_code=404)
+    if not jobs.pause(job_id):
+        return JSONResponse({"detail": "This operation cannot be paused."}, status_code=409)
+    return ok(paused=True)
+
+
+@app.post("/api/jobs/{job_id}/resume")
+async def resume_job(job_id: str):
+    resumed = jobs.resume(job_id)
+    if not resumed:
+        # The work registry is intentionally in memory, but the payload and
+        # checkpoints are durable. Recreate supported operations after restart.
+        previous = jobs.get(job_id)
+        if not previous or previous.get("status") not in {"paused", "cancelled"}:
+            return JSONResponse({"detail": "This operation is not resumable."}, status_code=409)
+        kind, payload = previous.get("kind"), previous.get("payload") or {}
+        if kind == "clip":
+            response = await propose_clips(ClipProposalRequest(**payload))
+        elif kind == "batch":
+            response = await export_batch(ExportAllRequest(**payload))
+        elif kind == "export" and payload.get("project_id"):
+            options = {key: value for key, value in payload.items() if key != "project_id"}
+            response = await export_project(str(payload["project_id"]), ExportRequest(**options))
+        else:
+            return JSONResponse({"detail": "Start this operation again to use its durable checkpoint."}, status_code=409)
+        resumed = response.get("job_id") if isinstance(response, dict) else None
+    return ok(job_id=resumed, resumed=True)
+
+
 @app.get("/api/jobs/{job_id}/events")
 async def job_events(job_id: str):
     from fastapi.responses import StreamingResponse
@@ -396,7 +430,7 @@ def _region_boxes(region: RegionSelection) -> list[dict[str, float]]:
 
 @app.post("/api/clips/propose")
 async def propose_clips(payload: ClipProposalRequest):
-    async def work(job_id: str, p: dict[str, Any]):
+    async def work(job_id: str, p: dict[str, Any], control):
         req = ClipProposalRequest(**(p or {}))
         rows: list[dict[str, Any]] = []
         missing_media_ids: list[str] = []
@@ -438,47 +472,31 @@ async def propose_clips(payload: ClipProposalRequest):
         transcription_share = 0.55
         vision_share = 0.40
         for index, row in enumerate(rows):
+            control.checkpoint()
             row_base = 2 + index * row_span
             transcription_span = row_span * transcription_share
             vision_base = row_base + transcription_span
             vision_span = row_span * vision_share
             label = f"Video {index + 1}/{total} · {row['title']}"
-            cached_transcript = last_analysis(row["id"], "transcript")
-            if not cached_transcript:
-                try:
-                    jobs.update(job_id, progress=row_base, message=f"{label} · preparing transcription…")
+            try:
+                jobs.update(job_id, progress=row_base, message=f"{label} · preparing transcription…")
 
-                    def report_transcription(pct: float, message: str) -> None:
-                        # Whisper reports 5 while loading and 90 when complete;
-                        # map the measured audio position into this video's share.
-                        fraction = max(0.0, min(1.0, (float(pct) - 5.0) / 85.0))
-                        jobs.update(
-                            job_id,
-                            progress=row_base + transcription_span * fraction,
-                            message=f"{label} · {message}",
-                        )
+                def report_transcription(pct: float, message: str) -> None:
+                    fraction = max(0.0, min(1.0, (float(pct) - 5.0) / 85.0))
+                    jobs.update(job_id, progress=row_base + transcription_span * fraction, message=f"{label} · {message}")
 
-                    result = await transcribe(
-                        row["path"], word_timestamps=True,
-                        on_progress=report_transcription,
-                    )
-                    save_analysis(row["id"], "transcript", result)
-                except Exception as exc:
-                    detail = " ".join(str(exc).split())[:180]
-                    jobs.update(
-                        job_id,
-                        progress=row_base + transcription_span,
-                        message=f"{label} · transcription skipped: {detail}",
-                    )
-                    analysis_warnings.append(f"{row['title']}: speech transcription was unavailable ({detail or type(exc).__name__}).")
-                    result = {"segments": [], "text": ""}
-            else:
-                result = cached_transcript
-                jobs.update(
-                    job_id,
-                    progress=row_base + transcription_span,
-                    message=f"{label} · using saved transcript",
-                )
+                # ASR performs its own source/model/settings validation. Never
+                # bypass it with a legacy unscoped completed-analysis record.
+                result = await transcribe(row["path"], word_timestamps=True, on_progress=report_transcription, control=control)
+                save_analysis(row["id"], "transcript", result)
+                control.checkpoint()
+            except (JobPaused, JobCancelled, asyncio.CancelledError):
+                raise
+            except Exception as exc:
+                detail = " ".join(str(exc).split())[:180]
+                jobs.update(job_id, progress=row_base + transcription_span, message=f"{label} · transcription skipped: {detail}")
+                analysis_warnings.append(f"{row['title']}: speech transcription was unavailable ({detail or type(exc).__name__}).")
+                result = {"segments": [], "text": ""}
             transcripts[row["id"]] = result
             boxes = region_map.get(row["id"], [])
             expected_key = json.dumps(boxes, sort_keys=True)
@@ -527,6 +545,7 @@ async def propose_clips(payload: ClipProposalRequest):
                 message=f"Analysis complete for video {index + 1}/{total}",
             )
 
+        control.checkpoint()
         jobs.update(job_id, progress=88, message="Scoring engaging moments…")
         candidates = await asyncio.to_thread(
             scoring.propose,
@@ -548,6 +567,7 @@ async def propose_clips(payload: ClipProposalRequest):
             candidates = await scoring.refine_with_llm(
                 candidates, llm.structured, req.llm_model,
             )
+        control.checkpoint()
         proposed_clips: list[dict[str, Any]] = []
         for candidate in candidates:
             clip_id = uid("clip_")
@@ -1070,7 +1090,7 @@ async def auto_edit(payload: AutoEditRequest):
 
 @app.post("/api/exports/batch")
 async def export_batch(payload: ExportAllRequest):
-    async def work(job_id: str, p: dict[str, Any]):
+    async def work(job_id: str, p: dict[str, Any], control):
         req = ExportAllRequest(**(p or {}))
         total = max(len(req.clip_ids), 1)
         progress = [0.0] * total
@@ -1152,17 +1172,32 @@ async def export_batch(payload: ExportAllRequest):
                     "crop_path": metadata.get("crop_path") or [],
                     "render_threads": render_threads,
                 }
-                await render.render_clip(
-                    media["path"], float(clip["start"]), float(clip["end"]), output, options,
-                    on_progress=lambda pct, msg, i=index: (
-                        progress.__setitem__(i, pct / 100),
-                        jobs.update(
-                            job_id,
-                            progress=round(sum(progress) / total * 100, 1),
-                            message=f"Clip {i+1}/{total}: {msg}",
-                        ),
-                    ),
+                export_identity = exports.identity(
+                    "clip", [str(media["path"])],
+                    {"start": float(clip["start"]), "end": float(clip["end"]), "options": options}, output,
                 )
+                cached_output = await asyncio.to_thread(exports.reuse, export_identity)
+                if cached_output:
+                    output = cached_output
+                    progress[index] = 1.0
+                    jobs.update(job_id, progress=round(sum(progress) / total * 100, 1), message=f"Clip {index + 1}/{total}: restored verified export checkpoint")
+                else:
+                    control.checkpoint()
+                    render_kwargs = {"control": control} if control and "control" in inspect.signature(render.render_clip).parameters else {}
+                    await render.render_clip(
+                        media["path"], float(clip["start"]), float(clip["end"]), output, options,
+                        **render_kwargs,
+                        on_progress=lambda pct, msg, i=index: (
+                            progress.__setitem__(i, pct / 100),
+                            jobs.update(
+                                job_id,
+                                progress=round(sum(progress) / total * 100, 1),
+                                message=f"Clip {i+1}/{total}: {msg}",
+                            ),
+                        ),
+                    )
+                    if Path(output).is_file():
+                        await asyncio.to_thread(exports.complete, export_identity, output)
                 metadata["effects"] = {
                     **effects,
                     **{key: value for key, value in options.items() if key in {
@@ -1182,7 +1217,7 @@ async def export_batch(payload: ExportAllRequest):
         async def one(index: int, clip_id: str) -> dict[str, str] | None:
             try:
                 return await process_one(index, clip_id)
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, JobPaused, JobCancelled):
                 raise
             except Exception as exc:
                 # A missing source or one broken render must not waste all other
@@ -1287,7 +1322,7 @@ def update_project(project_id: str, payload: ProjectUpdate):
 
 @app.post("/api/projects/{project_id}/export")
 async def export_project(project_id: str, payload: ExportRequest):
-    async def work(job_id: str, p: dict[str, Any]):
+    async def work(job_id: str, p: dict[str, Any], control):
         req = ExportRequest(**(p or {}))
         row = project_row(project_id)
         if not row:
@@ -1298,14 +1333,24 @@ async def export_project(project_id: str, payload: ExportRequest):
         if req.resolution:
             timeline["resolution"] = req.resolution
         output = req.output or render.export_path(f"{str(row.get('name') or 'project')[:100]}_{project_id}")
+        watermark_path = configured_watermark_path()
+        sources = [str(item.get("path") or "") for item in (timeline.get("tracks", {}).get("video") or []) if Path(str(item.get("path") or "")).is_file()]
+        export_identity = exports.identity("timeline", sources, {"timeline": timeline, "watermark_path": watermark_path}, output)
+        cached_output = await asyncio.to_thread(exports.reuse, export_identity)
+        if cached_output:
+            jobs.update(job_id, message="Restored verified project export checkpoint", progress=99)
+            return {"output": cached_output, "url": "/media/file?path=" + cached_output, "resumed": True}
+        render_kwargs = {"control": control} if control and "control" in inspect.signature(render.render_timeline).parameters else {}
         await render.render_timeline(
             timeline, output,
             on_progress=lambda pct, msg: jobs.update(job_id, progress=pct, message=msg),
-            watermark_path=configured_watermark_path(),
+            watermark_path=watermark_path, **render_kwargs,
         )
+        if Path(output).is_file():
+            await asyncio.to_thread(exports.complete, export_identity, output)
         return {"output": output, "url": "/media/file?path=" + output}
 
-    return ok(job_id=jobs.run("export", work, payload.model_dump()))
+    return ok(job_id=jobs.run("export", work, {**payload.model_dump(), "project_id": project_id}))
 
 
 # --- assets, image generation and models -------------------------------

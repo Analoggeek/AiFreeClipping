@@ -21,7 +21,7 @@
 
 1. `POST /api/clips/propose` creates a background job managed by `jobs.JobManager` on a persistent dedicated job loop. API-request loops only handle transport; cancellation and SSE notifications are marshalled thread-safely between loops.
 2. For each selected video:
-   - `services/asr.py` loads faster-whisper once, records word-timed transcript data for internal scoring and caches it in `analyses`.
+   - `services/asr.py` loads faster-whisper once and records transcript data for internal scoring. Five-minute bounded inference chunks write atomic, source/model/settings-fingerprinted checkpoints under the app cache. Fast mode uses segment timing; Balanced/Accurate add word timing. Legacy unscoped completed analyses do not bypass checkpoint validation.
    - `services/vision.py` samples frames via OpenCV; ultralytics/YOLOX detections feed `tracking.ByteTrackLite`. Without weights, it falls back to FFmpeg scene-change energy.
 3. `services/scoring.py` aligns speech density, transcript keyword cues, visual activity and scene peaks on a 0.5-second grid, then selects non-overlapping windows in the requested duration range. CPU scoring runs off the event loop; transcript/tracked-crop enrichment is deferred until final selections. Transcript excerpts can appear as source context in the clip review UI; they are not subtitle assets.
 4. If Ollama is reachable, `services/llm.py` asks Gemma to rerank candidates and refine clip titles. Failures are non-fatal; deterministic scores remain available.
@@ -37,6 +37,8 @@ Whisper is part of analysis only. There is no standalone transcription endpoint,
 - Audio: `atrim → asetpts → atempo → volume/adelay → amix → apad → atrim`
 - Encoder: `libx264`, `h264_videotoolbox` or `h264_nvenc`; AAC audio, `+faststart`
 - Progress is parsed from `-progress pipe:1` and sent to the job stream (`GET /api/jobs/{id}/events`, SSE).
+- Resumable jobs receive a cooperative `JobControl`. Pause/cancel propagate to ASR and FFmpeg; FFmpeg writes a unique temporary partial MP4 and only a validated complete render is atomically promoted to the final path.
+- `services/exports.py` stores verified completed-output manifests. Batch resume skips matching completed clips; source/effect/encoder/output changes invalidate reuse. A partial clip or timeline MP4 is intentionally re-rendered, not appended.
 - Media probes use a bounded stat-keyed cache so batch clips and repeated timeline sources do not launch redundant `ffprobe` subprocesses.
 
 Project export concatenates video segments and mixes timed audio/sticker overlays. It does not create ASS files or burn text into output. Older project documents are normalized to `video`, `stickers` and `audio` tracks; obsolete caption tracks and text-effect metadata are discarded when projects are read or saved.

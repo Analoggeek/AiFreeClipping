@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CheckCircle2, CircleAlert, LoaderCircle, X } from 'lucide-react';
+import { CheckCircle2, CircleAlert, LoaderCircle, Pause, Play, X } from 'lucide-react';
 import { api, pollJob } from '../api';
 import type { Job } from '../types';
 import { formatYouTubeDownloadError, savedYouTubeCookieBrowser } from '../lib/youtubeCookies';
@@ -41,32 +41,58 @@ export function Toast({ message, onClose }: { message: string; onClose: () => vo
   );
 }
 
-export function JobTracker({ jobId, label, onDone, formatMessage }: {
+export function JobTracker({ jobId, label, onDone, onResume, formatMessage }: {
   jobId: string | null;
   label: string;
   onDone?: (job: Job) => void;
+  onResume?: (jobId: string) => void;
   formatMessage?: (message: string) => string;
 }) {
+  const [activeJobId, setActiveJobId] = useState(jobId);
   const [job, setJob] = useState<Job | null>(null);
+  const [controlError, setControlError] = useState('');
+  useEffect(() => { setActiveJobId(jobId); }, [jobId]);
   useEffect(() => {
-    if (!jobId) return;
+    if (!activeJobId) return;
     setJob(null);
     let seen = '';
-    return pollJob(jobId, (next) => {
+    return pollJob(activeJobId, (next) => {
       setJob(next);
       if (next.status !== seen && ['done', 'error', 'cancelled'].includes(next.status)) {
         seen = next.status;
         onDone?.(next);
       }
     });
-  }, [jobId]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!jobId) return null;
-  const icon = job?.status === 'done' ? <CheckCircle2 size={16} /> : job?.status === 'error' ? <CircleAlert size={16} /> : job?.status === 'cancelled' ? <X size={16} /> : <LoaderCircle size={16} className="spin" />;
-  const message = job?.message || 'Starting…';
-  const displayMessage = formatMessage ? formatMessage(message) : message;
+  }, [activeJobId]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!activeJobId) return null;
+  const resumable = ['clip', 'batch', 'export'].includes(job?.kind || '');
+  const resume = async () => {
+    if (!job) return;
+    try {
+      const result = await api.resumeJob(job.id);
+      setControlError(''); setActiveJobId(result.job_id); onResume?.(result.job_id);
+    } catch (error) { setControlError(String(error)); }
+  };
+  const pause = async () => {
+    if (!job) return;
+    try { await api.pauseJob(job.id); setControlError(''); }
+    catch (error) { setControlError(String(error)); }
+  };
+  const cancel = async () => {
+    if (!job) return;
+    try { await api.cancelJob(job.id); setControlError(''); }
+    catch (error) { setControlError(String(error)); }
+  };
+  const icon = job?.status === 'done' ? <CheckCircle2 size={16} /> : job?.status === 'error' ? <CircleAlert size={16} /> : job?.status === 'cancelled' ? <X size={16} /> : job?.status === 'paused' ? <Pause size={16} /> : <LoaderCircle size={16} className="spin" />;
+  const message = controlError || job?.message || 'Starting…';
+  const displayMessage = formatMessage && !controlError ? formatMessage(message) : message;
   return (
-    <div className="job-tracker">
-      <div className="job-tracker-head">{icon}<strong>{label}</strong><span title={displayMessage}>{displayMessage}</span></div>
+    <div className={`job-tracker job-${job?.status || 'queued'}`}>
+      <div className="job-tracker-head">{icon}<strong>{label}</strong><span title={displayMessage}>{displayMessage}</span>
+        {resumable && ['running', 'queued'].includes(job?.status || '') && <button className="job-control" onClick={() => void pause()} title="Pause and keep checkpoints"><Pause size={13} /> Pause</button>}
+        {resumable && ['paused', 'cancelled'].includes(job?.status || '') && <button className="job-control resume" onClick={() => void resume()} title="Resume from saved checkpoints"><Play size={13} /> Resume</button>}
+        {resumable && ['running', 'queued'].includes(job?.status || '') && <button className="job-control" onClick={() => void cancel()} title="Cancel and keep checkpoints"><X size={13} /> Stop</button>}
+      </div>
       <Progress value={job?.progress || 0} />
     </div>
   );
@@ -144,7 +170,9 @@ export function JobProgressList({ jobs }: { jobs: Job[] }) {
           return (
             <div className={`sidebar-job job-${job.status}`} key={job.id}>
               <div className="sidebar-job-copy"><strong>{job.kind || 'Working'}</strong><small title={message}>{message}</small></div>
-              <span>{job.status === 'done' ? 'Done' : job.status === 'error' ? 'Failed' : job.status === 'cancelled' ? 'Stopped' : `${Math.round(job.progress || 0)}%`}</span>
+              <span>{job.status === 'done' ? 'Done' : job.status === 'error' ? 'Failed' : job.status === 'cancelled' ? 'Stopped' : job.status === 'paused' ? 'Paused' : `${Math.round(job.progress || 0)}%`}</span>
+              {['clip', 'batch', 'export'].includes(job.kind) && ['running', 'queued'].includes(job.status) && <button className="sidebar-job-resume" aria-label={`Pause ${job.kind}`} title="Pause and keep checkpoints" onClick={() => void api.pauseJob(job.id).catch(() => undefined)}><Pause size={12} /></button>}
+              {['clip', 'batch', 'export'].includes(job.kind) && ['paused', 'cancelled'].includes(job.status) && <button className="sidebar-job-resume" aria-label={`Resume ${job.kind}`} title="Resume from saved checkpoints" onClick={() => void api.resumeJob(job.id).catch(() => undefined)}><Play size={12} /></button>}
               <button className="sidebar-job-close" aria-label={`${job.status === 'running' || job.status === 'queued' ? 'Cancel' : 'Close'} ${job.kind || 'operation'}`} title={job.status === 'running' || job.status === 'queued' ? 'Cancel and close operation' : 'Close operation'} onClick={() => closeJob(job)}><X size={12} /></button>
               <Progress value={job.status === 'done' ? 100 : job.progress || 0} />
             </div>

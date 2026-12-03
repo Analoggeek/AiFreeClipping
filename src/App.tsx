@@ -3,7 +3,7 @@ import {
   Clapperboard, CloudDownload, Download, FolderOpen, LayoutDashboard, Library,
   ListVideo, LoaderCircle, Moon, MonitorPlay, Package, PlugZap, Settings, Sparkles, Sun, WifiOff,
 } from 'lucide-react';
-import logo from '../brand/logo-mark-3d.svg';
+import logo from '../brand/logo-mark.png';
 import { api, apiBase } from './api';
 import type { HardwareInfo } from './types';
 import { JobProgressList, Toast, useJobs } from './components/common';
@@ -36,7 +36,7 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [online, setOnline] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('aifreeclip.theme') === 'light' ? 'light' : 'dark');
-  const [version, setVersion] = useState('6.1.0');
+  const [version, setVersion] = useState('6.2.0');
   const [mediaSelection, setMediaSelection] = useState<string[]>([]);
   const [clipSelection, setClipSelection] = useState<string[]>([]);
   const [folder, setFolder] = useState('');

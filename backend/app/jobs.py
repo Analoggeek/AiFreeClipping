@@ -4,11 +4,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import inspect
 import threading
 from concurrent.futures import Future
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 from .db import db, dumps, now, uid
+from .services.control import JobCancelled, JobControl, JobPaused
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,9 @@ class JobManager:
         self._subscribers: dict[str, dict[asyncio.Queue, asyncio.AbstractEventLoop]] = {}
         self._subscriber_lock = threading.RLock()
         self._tasks: dict[str, asyncio.Task | Future] = {}
+        self._controls: dict[str, JobControl] = {}
+        self._pausable: dict[str, bool] = {}
+        self._work: dict[str, tuple[str, Callable[[str, Any], Awaitable[Any]], Any]] = {}
         self._dedicated_loop = dedicated_loop
         self._loop: asyncio.AbstractEventLoop | None = None
         self._loop_thread: threading.Thread | None = None
@@ -136,7 +141,7 @@ class JobManager:
                 try:
                     target.put_nowait(event)
                 except asyncio.QueueFull:
-                    if event.get("status") in ("done", "error", "cancelled"):
+                    if event.get("status") in ("done", "error", "cancelled", "paused"):
                         # Progress may be coalesced, but a terminal event must
                         # not be lost behind a full progress queue.
                         try:
@@ -189,22 +194,40 @@ class JobManager:
         return [db.loads(row, "payload", "result") for row in rows]
 
     def cancel(self, job_id: str) -> bool:
-        """Cancel a live coroutine and mark its operation as cancelled."""
+        """Stop live work without deleting completed, reusable checkpoints."""
         job = self.get(job_id)
         if not job or job.get("status") not in {"queued", "running"}:
             return False
+        control = self._controls.get(job_id)
+        if control:
+            control.cancel()
         task = self._tasks.get(job_id)
         if task and not task.done():
             if isinstance(task, Future):
-                # run_coroutine_threadsafe propagates cancellation to the job's
-                # coroutine on the dedicated loop, even from an API worker thread.
                 task.cancel()
             else:
                 task.get_loop().call_soon_threadsafe(task.cancel)
-        # Set the terminal state immediately, including the race where a task is
-        # cancelled before its wrapper gets its first event-loop turn.
-        self.update(job_id, status="cancelled", message="Cancelled by user")
+        self.update(job_id, status="cancelled", message="Cancelled by user · saved checkpoints kept")
         return True
+
+    def pause(self, job_id: str) -> bool:
+        """Cooperatively stop at the next checkpoint; never report pause as done."""
+        job = self.get(job_id)
+        control = self._controls.get(job_id)
+        if not job or job.get("status") not in {"queued", "running"} or not control or not self._pausable.get(job_id):
+            return False
+        control.pause()
+        self.update(job_id, message="Pausing at the next safe checkpoint…")
+        return True
+
+    def resume(self, job_id: str) -> str | None:
+        """Start a fresh tracked operation with the exact original payload."""
+        job = self.get(job_id)
+        registered = self._work.get(job_id)
+        if not job or job.get("status") not in {"paused", "cancelled"} or not registered:
+            return None
+        kind, work, payload = registered
+        return self.run(kind, work, payload)
 
     def subscribe(self, job_id: str) -> asyncio.Queue:
         queue: asyncio.Queue = asyncio.Queue(maxsize=200)
@@ -226,13 +249,13 @@ class JobManager:
             job = self.get(job_id)
             if job:
                 yield f"data: {json.dumps({'job': job})}\n\n"
-                if job.get("status") in ("done", "error", "cancelled"):
+                if job.get("status") in ("done", "error", "cancelled", "paused"):
                     return
             while True:
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=heartbeat)
                     yield f"data: {json.dumps(event, default=str)}\n\n"
-                    if event.get("status") in ("done", "error", "cancelled"):
+                    if event.get("status") in ("done", "error", "cancelled", "paused"):
                         break
                 except asyncio.TimeoutError:
                     yield ": keep-alive\n\n"
@@ -242,14 +265,21 @@ class JobManager:
     def run(self, kind: str, work: Callable[[str, Any], Awaitable[Any]], payload=None) -> str:
         """Create a job and execute `work(job_id, payload)` in the background."""
         job_id = self.create(kind, payload)
+        control = JobControl()
+        accepts_control = len(inspect.signature(work).parameters) >= 3
+        self._pausable[job_id] = accepts_control
+        self._controls[job_id] = control
+        self._work[job_id] = (kind, work, payload)
 
         async def wrapper() -> None:
             self.update(job_id, status="running", message="Starting…", progress=1)
             try:
-                result = await work(job_id, payload)
+                result = await (work(job_id, payload, control) if accepts_control else work(job_id, payload))
                 self.update(job_id, status="done", progress=100, message="Done", result=result or {})
-            except asyncio.CancelledError:
-                self.update(job_id, status="cancelled", message="Cancelled")
+            except JobPaused as exc:
+                self.update(job_id, status="paused", message=str(exc))
+            except (asyncio.CancelledError, JobCancelled):
+                self.update(job_id, status="cancelled", message="Cancelled · saved checkpoints kept")
             except Exception as exc:  # surfaced in UI, never crashes the API
                 logger.exception("Background job %s (%s) failed", job_id, kind)
                 message = _user_facing_error(kind, exc, payload)

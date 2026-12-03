@@ -9,7 +9,9 @@ Long-running work is asynchronous. Endpoints return `{ "job_id": "job_…" }`; p
 | GET | `/api/health` | App version, token-file path and data-home path |
 | GET | `/api/system/capabilities`, `/api/system/hardware` | Runtime availability and hardware snapshot |
 | GET | `/api/jobs?limit=100`, `/api/jobs/{id}`, `/api/jobs/{id}/events` | Recent job list (default 100, maximum 1,000), details and live progress |
-| POST | `/api/jobs/{id}/cancel` | Cancel a running job |
+| POST | `/api/jobs/{id}/pause` | Pause a resumable clipping/batch/project job at a safe checkpoint |
+| POST | `/api/jobs/{id}/resume` | Recreate a paused/cancelled supported job with its saved payload and checkpoints |
+| POST | `/api/jobs/{id}/cancel` | Cancel a running job without deleting durable checkpoints |
 | POST | `/api/downloads/inspect` | Resolve URL metadata without downloading |
 | POST | `/api/downloads` | Download a single video or playlist (`url`, `mode`, `quality`, `folder`, `playlist_items`, `cookies_file`) |
 | DELETE | `/api/downloads/storage` | Clear confirmed, app-managed downloads that are not referenced by the library or projects |
@@ -54,7 +56,7 @@ curl -s -H "X-AI-Clipper-Token: $TOKEN" "$API/api/jobs" | python -m json.tool
 
 ### Internal transcription
 
-Whisper is invoked internally by clip proposal for transcript-aware scoring and candidate context. There is no public transcription endpoint, caption editor, subtitle-download option or rendered subtitle track. Existing cached transcripts remain available to the analysis pipeline; they are not burned into exported video.
+Whisper is invoked internally by clip proposal for transcript-aware scoring and candidate context. There is no public transcription endpoint, caption editor, subtitle-download option or rendered subtitle track. Atomic transcript checkpoints are reused only when source content, model weights, language, decoding/device settings and chunk format match. Fast mode uses segment timing; Balanced/Accurate retain word timestamps. Transcripts are not burned into exported video.
 
 ### Render options (excerpt)
 
@@ -75,4 +77,4 @@ Whisper is invoked internally by clip proposal for transcript-aware scoring and 
 
 Project timelines contain `video`, `stickers` and `audio` tracks. Legacy caption tracks and text-render options are stripped when old projects are read or saved. The watermark flag only enables the optional user-selected logo; if no logo is configured, exports remain unbranded.
 
-Job states are `queued → running → done | error | cancelled`. Progress is 0–100; `message` is human-readable and `result` contains paths/IDs on success.
+Job states are `queued → running → paused | done | error | cancelled`. Paused and cancelled are not successful output and do not receive a success result. Progress is 0–100; `message` is human-readable and `result` contains paths/IDs on success. Resume returns a **new** `job_id`; poll that operation. Completed exports are reused only when their source/effects/encoder/output signatures match and MP4 validation passes.
