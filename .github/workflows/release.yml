@@ -90,8 +90,27 @@ jobs:
       - name: Run backend and timeline regression tests
         shell: bash
         run: |
-          npm test
+          set -o pipefail
+          npm test 2>&1 | tee backend-test-results.log
           npm run test:timeline
+
+      - name: Surface backend test failure details
+        if: failure()
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("backend-test-results.log")
+          if not path.exists():
+              raise SystemExit(0)
+          lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+          # Preserve the failure summary in the check-run UI even when raw log
+          # downloads are unavailable to a maintainer's diagnostic environment.
+          detail = "\n".join(lines[-160:])[-24000:]
+          escaped = detail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Backend regression failure::{escaped}")
+          PY
 
       - name: Generate platform icons
         run: python scripts/generate-icons.py
